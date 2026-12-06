@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier
-_commit: 7fe7299
+_commit: d0367ae
 _src_path: https://github.com/python-project-templates/base.git
 add_docs: true
 add_extension: rustjswasm
@@ -11,3 +11,4 @@ project_description: ''
 project_name: spaday
 python_version_primary: '3.11'
 team: 1kbgz
+use_abi3: true
