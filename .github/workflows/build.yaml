@@ -54,14 +54,11 @@ jobs:
               cibuildwheel: "cp314"
               primary: false
             target: pyodide
-<<<<<<< before updating
-=======
             dist_path: dist/pyodide
 
 
     env:
       CIBW_BUILD: "${{ matrix.python.cibuildwheel }}-*"
->>>>>>> after updating
 
     steps:
       - name: Checkout
@@ -151,15 +148,11 @@ jobs:
 
       - name: Build distributions (Linux x86_64)
         run: |
-<<<<<<< before updating
           # drop host-built cargo artifacts: the manylinux container mounts the project and cargo
           # reuses them (same rustc), linking host-glibc symbols that auditwheel rejects
           rm -rf dist target
           make dist-rs
           make dist-py-sdist
-=======
-          rm -rf dist
->>>>>>> after updating
           make dist-py-wheel
           make dist-check
         shell: bash
