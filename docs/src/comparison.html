@@ -184,6 +184,9 @@
     <a href="#where-does-the-code-run">Where does the code run?</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
+    <a href="#side-by-side">Side by side</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
     <a href="#choosing-a-python-ui-framework">Choosing a Python UI framework</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
@@ -238,6 +241,95 @@ supplies the component assets and any endpoints or model connections the tree us
 when the same controls belong in both an analyst’s notebook and a production dashboard.
 <a class="reference internal" href="serving.html"><span class="std std-doc">Serving and embedding</span></a> · <a class="reference internal" href="notebook.html"><span class="std std-doc">Notebook widgets</span></a></p>
 </section>
+<section id="side-by-side">
+<h2>Side by side<a class="headerlink" href="#side-by-side" title="Link to this heading">¶</a></h2>
+<p>The state column describes a typical server deployment. Browser-only exports and client-side
+handlers can change which interactions reach Python.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Tool</p></th>
+<th class="head"><p>Where an interaction runs</p></th>
+<th class="head"><p>State per viewer</p></th>
+<th class="head"><p>Components</p></th>
+<th class="head"><p>Common hosts</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><a class="reference external" href="https://docs.streamlit.io/develop/concepts/architecture/session-state">Streamlit</a></p></td>
+<td><p>Python reruns the script or a fragment</p></td>
+<td><p>Session per browser tab</p></td>
+<td><p>Built-in widgets and custom components</p></td>
+<td><p>Web app</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference external" href="https://gradio.app/guides/state-in-blocks">Gradio</a></p></td>
+<td><p>Python function or a browser-side listener</p></td>
+<td><p>Optional session state in <code class="docutils literal notranslate"><span class="pre">gr.State</span></code></p></td>
+<td><p>Gradio controls and custom HTML components</p></td>
+<td><p>Web app, notebook, Gradio-Lite</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference external" href="https://dash.plotly.com/sharing-data-between-callbacks">Dash</a></p></td>
+<td><p>Python callback or clientside JavaScript</p></td>
+<td><p>Stateless callback workers, browser or shared storage for app data</p></td>
+<td><p>React components with Python bindings</p></td>
+<td><p>Web app, Jupyter</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference external" href="https://nicegui.io/documentation/element">NiceGUI</a></p></td>
+<td><p>Python event handler or browser-side JavaScript</p></td>
+<td><p>Python can keep per-client state</p></td>
+<td><p>Vue, Quasar, arbitrary HTML tags</p></td>
+<td><p>Web app, native window</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference external" href="https://reflex.dev/docs/advanced-onboarding/how-reflex-works/">Reflex</a></p></td>
+<td><p>Backend Python handlers, browser-side expressions and event actions</p></td>
+<td><p>Backend state per client</p></td>
+<td><p>React components and Python wrappers</p></td>
+<td><p>Web app</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference external" href="https://panel.holoviz.org/">Panel</a></p></td>
+<td><p>Reactive Python functions or JavaScript links</p></td>
+<td><p>Bokeh document per server session</p></td>
+<td><p>Panel components, Bokeh models, ipywidgets</p></td>
+<td><p>Web app, notebook, Pyodide export</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference external" href="https://shiny.posit.co/py/">Shiny for Python</a></p></td>
+<td><p>Reactive Python functions</p></td>
+<td><p>Reactive state per server session</p></td>
+<td><p>Shiny inputs and outputs, ipywidgets via shinywidgets</p></td>
+<td><p>Web app, Shinylive</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference external" href="https://solara.dev/documentation/advanced/understanding/solara-server">Solara</a></p></td>
+<td><p>Python components and widget callbacks</p></td>
+<td><p>Virtual kernel per page on Solara server</p></td>
+<td><p>React-style Python components, ipywidgets</p></td>
+<td><p>Web app, notebook</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference external" href="https://voila.readthedocs.io/">Voilà</a></p></td>
+<td><p>Notebook callbacks in Python</p></td>
+<td><p>Kernel per viewer</p></td>
+<td><p>Notebook outputs and ipywidgets</p></td>
+<td><p>Web app served from a notebook</p></td>
+</tr>
+<tr class="row-odd"><td><p>JavaScript frontend + Python API</p></td>
+<td><p>Browser JavaScript, Python for API requests</p></td>
+<td><p>App chooses browser, server, or both</p></td>
+<td><p>React, Vue, Svelte, or other npm packages</p></td>
+<td><p>Web app, embedded UI</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference external" href="https://htmx.org/docs/">Templates + htmx</a></p></td>
+<td><p>Server renders HTML on request, browser swaps fragments</p></td>
+<td><p>App chooses what persists between requests</p></td>
+<td><p>HTML from the app’s templates</p></td>
+<td><p>Web app</p></td>
+</tr>
+<tr class="row-odd"><td><p>spaday</p></td>
+<td><p>Browser actions and bindings, Python through an endpoint, model, or browser runtime</p></td>
+<td><p>Browser Store, optional shared or per-session model</p></td>
+<td><p>HTML, custom elements, typed design-system packages</p></td>
+<td><p>Web app, embedded UI, notebook, Pyodide</p></td>
+</tr>
+</tbody>
+</table>
+</section>
 <section id="choosing-a-python-ui-framework">
 <h2>Choosing a Python UI framework<a class="headerlink" href="#choosing-a-python-ui-framework" title="Link to this heading">¶</a></h2>
 <p><strong>Gradio</strong> is a good fit for a model demo. Give <code class="docutils literal notranslate"><span class="pre">Interface</span></code> a Python function and its input and output types. For expensive work, event
@@ -252,11 +344,14 @@ such as copying to the clipboard. <a class="reference external" href="https://ni
 Python and sends state changes over a WebSocket. This fits a team that wants to wrap an existing React
 library and manage page state with Python classes. <a class="reference external" href="https://reflex.dev/docs/advanced-onboarding/how-reflex-works/">How Reflex
 works</a></p>
-<p><strong>Streamlit</strong> lets the script describe the page in execution order. A fragment can rerun just the part
-that depends on a changed input. <a class="reference external" href="https://docs.streamlit.io/develop/concepts/architecture/fragments">Streamlit
-fragments</a></p>
-<p><strong>Dash</strong> connects component inputs and outputs with callbacks. A callback can call Python on the server or run a JavaScript
-function in the browser. <a class="reference external" href="https://dash.plotly.com/clientside-callbacks">Dash clientside callbacks</a></p>
+<p><strong>Streamlit</strong> fits an analysis you can already run top to bottom. The script describes the page in
+execution order, and Session State retains values across reruns in the same tab. A fragment can rerun
+just the part that depends on a changed input. <a class="reference external" href="https://docs.streamlit.io/develop/concepts/architecture/fragments">Streamlit fragments</a></p>
+<p><strong>Dash</strong> fits a dashboard whose figures share inputs. Declare a component tree in Python and connect
+component properties with callbacks. A server callback can run on any available worker, so store
+shared data somewhere each worker can reach. A clientside callback runs JavaScript in the browser.
+<a class="reference external" href="https://dash.plotly.com/sharing-data-between-callbacks">Dash callbacks and shared state</a> ·
+<a class="reference external" href="https://dash.plotly.com/clientside-callbacks">Clientside callbacks</a></p>
 <p><strong>spaday</strong> can combine controls from several packages, keep a draft in the browser, and sync selected fields. The author learns
 an action vocabulary and supplies services for work that requires Python. <a class="reference internal" href="components.html"><span class="std std-doc">Components and design
 systems</span></a> · <a class="reference internal" href="behavior.html"><span class="std std-doc">Actions and bindings</span></a></p>
@@ -379,7 +474,7 @@ without fetching another fragment.</p>
 </section>
 <section id="python-in-the-browser">
 <h2>Python in the browser<a class="headerlink" href="#python-in-the-browser" title="Link to this heading">¶</a></h2>
-<p><a class="reference external" href="https://shinylive.io/py/">Shinylive</a>, <a class="reference external" href="https://gradio.app/4.44.1/guides/gradio-lite">Gradio-Lite</a>,
+<p><a class="reference external" href="https://pyscript.net/">PyScript</a>, <a class="reference external" href="https://shinylive.io/py/">Shinylive</a>, <a class="reference external" href="https://gradio.app/4.44.1/guides/gradio-lite">Gradio-Lite</a>,
 and <a class="reference external" href="https://panel.holoviz.org/how_to/wasm/convert.html">Panel’s Pyodide export</a> let application code
 run in browser Python. Choose that model when a callback needs a Python library that runs in Pyodide.</p>
 <p>spaday can also build its tree in <a class="reference internal" href="pyodide.html"><span class="std std-doc">Pyodide</span></a>. If Python builds the tree ahead of time,
@@ -390,11 +485,82 @@ local actions.</p>
 <h2>The Quansight criteria, with spaday added<a class="headerlink" href="#the-quansight-criteria-with-spaday-added" title="Link to this heading">¶</a></h2>
 <p>In 2022 Quansight published
 <a class="reference external" href="https://quansight.com/post/dash-voila-panel-streamlit-our-thoughts-on-the-big-four-dashboarding-tools/">Dash, Voilà, Panel, and Streamlit: our thoughts on the big four dashboarding tools</a>.
-Several of its deployment questions also apply to spaday:</p>
+The table revisits its eight criteria with current framework APIs. For scalability, it lists the
+resources a deployment keeps for each viewer. For ease of use, it shows what an author starts with.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Criterion</p></th>
+<th class="head"><p>Dash</p></th>
+<th class="head"><p>Voilà</p></th>
+<th class="head"><p>Panel</p></th>
+<th class="head"><p>Streamlit</p></th>
+<th class="head"><p>spaday</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Built for</p></td>
+<td><p>Interactive analytical dashboards</p></td>
+<td><p>Publishing an existing notebook</p></td>
+<td><p>Reactive data applications</p></td>
+<td><p>Turning Python scripts into apps</p></td>
+<td><p>Browser UIs with local interactions and optional shared models</p></td>
+</tr>
+<tr class="row-odd"><td><p>Jupyter</p></td>
+<td><p><a class="reference external" href="https://dash.plotly.com/dash-in-jupyter">Run Dash in a notebook</a></p></td>
+<td><p>Notebook is the application</p></td>
+<td><p>Display and develop components in cells</p></td>
+<td><p>An app runs as a Streamlit script</p></td>
+<td><p>Display the same tree as an anywidget or web page</p></td>
+</tr>
+<tr class="row-even"><td><p>Scalability</p></td>
+<td><p>Stateless callback workers, app chooses storage</p></td>
+<td><p>One kernel per connected viewer</p></td>
+<td><p>Per-session document on the Bokeh server</p></td>
+<td><p>Per-tab session with Python reruns</p></td>
+<td><p>Browser Store, optional transports session or shared model</p></td>
+</tr>
+<tr class="row-odd"><td><p>Multi-page</p></td>
+<td><p><a class="reference external" href="https://dash.plotly.com/urls">Dash Pages</a></p></td>
+<td><p>Serve a directory of notebooks</p></td>
+<td><p><a class="reference external" href="https://panel.holoviz.org/tutorials/intermediate/serve.html">Serve multiple apps at distinct paths</a></p></td>
+<td><p><a class="reference external" href="https://docs.streamlit.io/develop/api-reference/navigation/st.navigation">Page and navigation APIs</a></p></td>
+<td><p>URL-bound <code class="docutils literal notranslate"><span class="pre">Switch</span></code> within a page, <code class="docutils literal notranslate"><span class="pre">mount_site</span></code> for separate routes</p></td>
+</tr>
+<tr class="row-even"><td><p>Ease of use</p></td>
+<td><p>Declare a layout and connect properties with callbacks</p></td>
+<td><p>Run Voilà on a working widget notebook</p></td>
+<td><p>Bind a Python function to widgets</p></td>
+<td><p>Add widget and output calls to a script</p></td>
+<td><p>Build a tree, attach actions or bindings, and serve it</p></td>
+</tr>
+<tr class="row-odd"><td><p>Authentication</p></td>
+<td><p><a class="reference external" href="https://dash.plotly.com/authentication">Basic Auth or Dash Enterprise</a></p></td>
+<td><p>Use the <a class="reference external" href="https://voila.readthedocs.io/en/stable/deploy.html">host deployment</a>, such as JupyterHub</p></td>
+<td><p><a class="reference external" href="https://panel.holoviz.org/how_to/authentication/configuration.html">OAuth providers</a></p></td>
+<td><p><a class="reference external" href="https://docs.streamlit.io/develop/api-reference/user/st.login">OpenID Connect with <code class="docutils literal notranslate"><span class="pre">st.login</span></code></a></p></td>
+<td><p>Protect page, asset, API and wire routes in the host framework</p></td>
+</tr>
+<tr class="row-even"><td><p>Big data</p></td>
+<td><p><a class="reference external" href="https://dash.plotly.com/dash-ag-grid/infinite-row-model">Fetch grid rows in blocks</a></p></td>
+<td><p>Aggregate in the kernel before displaying results</p></td>
+<td><p>Dask and Datashader for server-side aggregation</p></td>
+<td><p><a class="reference external" href="https://docs.streamlit.io/develop/concepts/design/dataframes">Dataframes and lazy data sources</a></p></td>
+<td><p>Virtualized tables, browser or server-side Perspective engine</p></td>
+</tr>
+<tr class="row-odd"><td><p>Styling</p></td>
+<td><p>Component props and CSS</p></td>
+<td><p><a class="reference external" href="https://voila.readthedocs.io/en/latest/customize.html">Notebook templates</a></p></td>
+<td><p>Templates and themes</p></td>
+<td><p>App theme and custom components</p></td>
+<td><p>Design-system packages and CSS custom properties via <code class="docutils literal notranslate"><span class="pre">css()</span></code></p></td>
+</tr>
+</tbody>
+</table>
+<p>Three choices matter when deploying spaday:</p>
 <ul class="simple">
-<li><p><strong>Who owns the page?</strong> A notebook view can use widget comms. A web deployment can use the host’s routes, authentication middleware, and model connections. A static tree with local actions needs only its browser assets. <a class="reference internal" href="serving.html"><span class="std std-doc">Serve and embed</span></a></p></li>
-<li><p><strong>Where is the data processed?</strong> Panel integrates with Dask and Datashader for server-side computation. In spaday, a Perspective viewer can aggregate Arrow data in the browser, or connect to a server-side engine. Virtualizing a table limits the cells rendered. Memory use also depends on which engine holds the rows. <a class="reference external" href="https://github.com/1kbgz/spaday-perspective">spaday-perspective</a></p></li>
-<li><p><strong>Who supplies the controls?</strong> Choose a design for spaday’s generic controls or use a package’s concrete elements directly. A team with an existing design system can bind its manifest and keep its themes and browser components. <a class="reference internal" href="customizing.html"><span class="std std-doc">Customizing components</span></a></p></li>
+<li><p><strong>Who owns the page?</strong> A notebook view can use widget comms. On a website, <code class="docutils literal notranslate"><span class="pre">mount_site</span></code> lets several pages share assets and the host’s authentication middleware. Within one page, a URL-bound <code class="docutils literal notranslate"><span class="pre">Switch</span></code> supports back and forward navigation, and <code class="docutils literal notranslate"><span class="pre">Lazy</span></code> can fetch a branch when it first opens. A static tree with local actions needs only its browser assets. <a class="reference internal" href="serving.html"><span class="std std-doc">Serve and embed</span></a></p></li>
+<li><p><strong>Where is the data processed?</strong> Panel integrates with Dask and Datashader for server-side computation. In spaday, regular-table renders the visible cells. A Perspective viewer can aggregate Arrow data in the browser, or connect to a server-side engine. Virtualizing a table limits the cells rendered. Memory use also depends on which engine holds the rows. <a class="reference external" href="https://github.com/1kbgz/spaday-regular-table">spaday-regular-table</a> · <a class="reference external" href="https://github.com/1kbgz/spaday-perspective">spaday-perspective</a></p></li>
+<li><p><strong>Who supplies the controls?</strong> Choose a design for spaday’s generic controls or use a package’s concrete elements directly. A team with an existing design system can bind its manifest, set theme tokens from Python and replace individual elements with its own variants. <a class="reference internal" href="customizing.html"><span class="std std-doc">Customizing components</span></a></p></li>
 </ul>
 </section>
 <section id="trade-offs">
@@ -459,6 +625,9 @@ Python catalog, and the bet is too young to judge.</p>
     </svg><ul class="fd-toc-list">
   <li class="fd-toc-item" data-depth="1">
     <a href="#where-does-the-code-run">Where does the code run?</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#side-by-side">Side by side</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#choosing-a-python-ui-framework">Choosing a Python UI framework</a>
