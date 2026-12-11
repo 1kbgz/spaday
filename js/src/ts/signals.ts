@@ -51,22 +51,35 @@ type SubscriberIndex = {
 const isObj = (v: unknown): v is Record<string, unknown> =>
   v != null && typeof v === "object" && !Array.isArray(v);
 
-function readPath(value: unknown, path: string): unknown {
-  if (!path) return value;
+const MISSING = Symbol("missing");
+
+// Walk object keys and canonical array indexes; MISSING when any segment is absent.
+function readParts(value: unknown, parts: readonly string[]): unknown {
   let current = value;
-  for (const part of path.split(".")) {
+  for (const part of parts) {
     if (Array.isArray(current)) {
       const index = Number(part);
-      if (!Number.isSafeInteger(index) || index < 0 || index >= current.length)
-        return undefined;
+      if (
+        !Number.isSafeInteger(index) ||
+        String(index) !== part ||
+        index < 0 ||
+        index >= current.length
+      )
+        return MISSING;
       current = current[index];
     } else if (isObj(current) && part in current) {
       current = current[part];
     } else {
-      return undefined;
+      return MISSING;
     }
   }
   return current;
+}
+
+function readPath(value: unknown, path: string): unknown {
+  if (!path) return value;
+  const found = readParts(value, path.split("."));
+  return found === MISSING ? undefined : found;
 }
 
 export interface ValueReference {
@@ -163,26 +176,19 @@ export class Store {
     this.values = new Map(Object.entries(initial));
   }
 
-  /** Read a field; a dotted `field` walks into nested objects (undefined if the path breaks). */
+  /** Read a field; a dotted `field` walks into nested objects and array indexes (undefined if the path breaks). */
   get(field: Field): unknown {
     const [head, ...rest] = field.split(".");
-    let v = this.values.get(head);
-    for (const p of rest) {
-      if (!isObj(v)) return undefined;
-      v = v[p];
-    }
-    return v;
+    const found = readParts(this.values.get(head), rest);
+    return found === MISSING ? undefined : found;
   }
 
   has(field: Field): boolean {
     const [head, ...rest] = field.split(".");
-    if (!this.values.has(head)) return false;
-    let v = this.values.get(head);
-    for (const p of rest) {
-      if (!isObj(v) || !(p in v)) return false;
-      v = v[p];
-    }
-    return true;
+    return (
+      this.values.has(head) &&
+      readParts(this.values.get(head), rest) !== MISSING
+    );
   }
 
   private index(field: Field): void {

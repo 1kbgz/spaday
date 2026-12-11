@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { Store } from "../src/ts/signals";
+import { Store, evalExpr } from "../src/ts/signals";
 
 for (const field of ["channels.0.name", "config.channels.0.name"]) {
   for (const value of ["new", undefined]) {
@@ -42,4 +42,41 @@ test("numeric object keys and array replacement remain supported", () => {
     labels: { 0: "new" },
   });
   expect(seen).toEqual([[{ id: "a" }]]);
+});
+
+test("field paths read through array indexes", () => {
+  const store = new Store({
+    result: { body: [{ name: "a" }, { name: "b" }] },
+    list: [{ x: 1 }],
+  });
+  expect(store.get("result.body.0.name")).toBe("a");
+  expect(store.get("result.body.1")).toEqual({ name: "b" });
+  expect(store.get("list.0.x")).toBe(1);
+  expect(store.has("result.body.0.name")).toBe(true);
+  expect(store.has("list.0")).toBe(true);
+  expect(evalExpr({ expr: "field", name: "result.body.1.name" }, store)).toBe(
+    "b",
+  );
+  for (const field of [
+    "result.body.2",
+    "result.body.2.name",
+    "result.body.x",
+    "result.body.-1",
+    "result.body.1.5",
+    "result.body.length",
+    "result.body.",
+    "list.0.y",
+  ]) {
+    expect(store.get(field)).toBeUndefined();
+    expect(store.has(field)).toBe(false);
+  }
+});
+
+test("subscribers to array-indexed paths see replacements", () => {
+  const store = new Store({ result: { body: [{ name: "a" }] } });
+  const seen = [];
+  store.subscribe("result.body.0.name", (value) => seen.push(value));
+  store.set("result", { body: [{ name: "b" }] });
+  store.set("result", { body: [] });
+  expect(seen).toEqual(["b", undefined]);
 });
