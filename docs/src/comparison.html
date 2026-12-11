@@ -184,10 +184,13 @@
     <a href="#where-does-the-code-run">Where does the code run?</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
-    <a href="#script-re-run-streamlit-and-gradio">Script re-run: Streamlit and Gradio</a>
+    <a href="#choosing-a-python-ui-framework">Choosing a Python UI framework</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
-    <a href="#callbacks-dash-nicegui-and-reflex">Callbacks: Dash, NiceGUI, and Reflex</a>
+    <a href="#bring-your-own-ui-components">Bring your own UI components</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#what-does-a-click-handler-refer-to">What does a click handler refer to?</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#server-side-reactivity-panel-shiny-and-solara">Server-side reactivity: Panel, Shiny, and Solara</a>
@@ -202,13 +205,10 @@
     <a href="#server-rendered-html-templates-and-htmx">Server-rendered HTML: templates and htmx</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
-    <a href="#python-in-the-browser-pyscript-pyodide-shinylive-and-panel-s-convert">Python in the browser: PyScript, Pyodide, Shinylive, and Panel’s convert</a>
+    <a href="#python-in-the-browser">Python in the browser</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#the-quansight-criteria-with-spaday-added">The Quansight criteria, with spaday added</a>
-  </li>
-  <li class="fd-toc-item" data-depth="1">
-    <a href="#side-by-side">Side by side</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#trade-offs">Trade-offs</a>
@@ -227,62 +227,115 @@ with the other ways to do that and says when each one is the better pick. Read
 <a class="reference internal" href="concepts.html"><span class="std std-doc">How spaday works</span></a> first; this page repeats only what the comparison needs.</p>
 <section id="where-does-the-code-run">
 <h2>Where does the code run?<a class="headerlink" href="#where-does-the-code-run" title="Link to this heading">¶</a></h2>
-<p>Every Python UI tool has to answer one question: when a user clicks, where does the code that responds
-run? Most of the differences between these tools come from that answer. There are three common
-answers.</p>
-<p><strong>In Python, on the server.</strong> The browser reports the event, a Python process handles it, and the
-browser shows the result. <a class="reference external" href="https://streamlit.io">Streamlit</a>, <a class="reference external" href="https://www.gradio.app">Gradio</a>, <a class="reference external" href="https://dash.plotly.com">Dash</a>, <a class="reference external" href="https://panel.holoviz.org">Panel</a>, <a class="reference external" href="https://shiny.posit.co/py/">Shiny</a>, <a class="reference external" href="https://solara.dev">Solara</a>, <a class="reference external" href="https://nicegui.io">NiceGUI</a>, and <a class="reference external" href="https://reflex.dev">Reflex</a> all work
-this way. They differ in how much of the page gets recomputed per event and in how the server keeps
-per-user state, but every interaction is a round trip.</p>
-<p><strong>In JavaScript you wrote.</strong> A frontend built with <a class="reference external" href="https://react.dev">React</a>, <a class="reference external" href="https://vuejs.org">Vue</a>, or <a class="reference external" href="https://svelte.dev">Svelte</a> talks to Python over an API.
-Python runs only when the frontend asks it to.</p>
-<p><strong>In the browser, from a description Python wrote.</strong> This is spaday’s answer. Python builds the
-component tree and attaches behavior as data: actions such as <code class="docutils literal notranslate"><span class="pre">Toggle</span></code> and <code class="docutils literal notranslate"><span class="pre">SetProp</span></code>, and bindings that
-keep props in step with a state store. The browser runtime interprets those. Python is called only when
-an action says so, through a model edit (<code class="docutils literal notranslate"><span class="pre">SendPatch</span></code>) or an endpoint call (<code class="docutils literal notranslate"><span class="pre">CallEndpoint</span></code>).</p>
-<p>The answer decides how many users one server can hold, what the app can do while the network is slow,
-how much JavaScript the team writes, and where the components come from. The sections below go through
-each family.</p>
+<p>Consider a dashboard with a Details button and a Save button. In spaday, Python attaches
+<code class="docutils literal notranslate"><span class="pre">Toggle(by_id(&quot;details&quot;),</span> <span class="pre">&quot;hidden&quot;)</span></code> to the Details button. The browser can open and close the
+panel after the Python process that built the tree exits. Save can use <code class="docutils literal notranslate"><span class="pre">CallEndpoint</span></code> to submit
+edits to an existing API, or a two-way binding can keep a field in sync with a hosted model.
+The choice is per interaction. <a class="reference internal" href="behavior.html"><span class="std std-doc">Actions and bindings</span></a> · <a class="reference internal" href="transports.html"><span class="std std-doc">Model synchronization</span></a></p>
+<p>The component tree, including those actions, is serializable. An application can serve it as a
+page, mount it inside an existing site, or display it through an anywidget in a notebook. The host
+supplies the component assets and any endpoints or model connections the tree uses. This is useful
+when the same controls belong in both an analyst’s notebook and a production dashboard.
+<a class="reference internal" href="serving.html"><span class="std std-doc">Serving and embedding</span></a> · <a class="reference internal" href="notebook.html"><span class="std std-doc">Notebook widgets</span></a></p>
 </section>
-<section id="script-re-run-streamlit-and-gradio">
-<h2>Script re-run: Streamlit and Gradio<a class="headerlink" href="#script-re-run-streamlit-and-gradio" title="Link to this heading">¶</a></h2>
-<p>Streamlit runs your script from the top on every interaction and keeps a Python session per browser
-tab. It is the fastest way to turn an analysis into a page other people can use, and the model is easy
-to hold in your head: the page is whatever the script printed last. The cost is that every interaction
-goes to the server. A checkbox that hides a panel is a round trip and a partial re-run, and the server
-holds a session for every open tab. Custom widgets are React components in an iframe, with their own
-build.</p>
-<p>Gradio is organized around functions instead of scripts. Declare the inputs and outputs, and Gradio
-builds the form and calls the function on submit. It is the usual way to demo a model, and it is good at
-that.</p>
-<p>In spaday, hiding a panel is a client-side action and Python is not involved. The trade cuts both ways:
-spaday has no “write Python and it appears” path. Logic that needs Python is an explicit endpoint call
-or model edit, and the rest of the behavior is written as data. For a throwaway script that exists to
-show one analysis, Streamlit or Gradio gets a page up faster, and that is the case to use them for.</p>
+<section id="choosing-a-python-ui-framework">
+<h2>Choosing a Python UI framework<a class="headerlink" href="#choosing-a-python-ui-framework" title="Link to this heading">¶</a></h2>
+<p><strong>Gradio</strong> is a good fit for a model demo. Give <code class="docutils literal notranslate"><span class="pre">Interface</span></code> a Python function and its input and output types. For expensive work, event
+listeners can share a queue and a concurrency limit, such as two jobs for two GPUs. Supported property
+updates can run in the browser with <code class="docutils literal notranslate"><span class="pre">js=True</span></code>. <a class="reference external" href="https://gradio.app/guides/quickstart">Quickstart</a> ·
+<a class="reference external" href="https://gradio.app/guides/queuing">Queuing</a> · <a class="reference external" href="https://gradio.app/guides/client-side-functions">Client-side
+functions</a></p>
+<p><strong>NiceGUI</strong> fits an internal tool where buttons call Python services. Its Vue and Quasar controls accept Python event handlers. A handler can be async, throttle
+frequent events, or receive selected event fields. Use a JavaScript handler for a browser-only action
+such as copying to the clipboard. <a class="reference external" href="https://nicegui.io/documentation/generic_events">NiceGUI events</a></p>
+<p><strong>Reflex</strong> compiles the UI to React. Var expressions run in the browser. A backend state handler runs
+Python and sends state changes over a WebSocket. This fits a team that wants to wrap an existing React
+library and manage page state with Python classes. <a class="reference external" href="https://reflex.dev/docs/advanced-onboarding/how-reflex-works/">How Reflex
+works</a></p>
+<p><strong>Streamlit</strong> lets the script describe the page in execution order. A fragment can rerun just the part
+that depends on a changed input. <a class="reference external" href="https://docs.streamlit.io/develop/concepts/architecture/fragments">Streamlit
+fragments</a></p>
+<p><strong>Dash</strong> connects component inputs and outputs with callbacks. A callback can call Python on the server or run a JavaScript
+function in the browser. <a class="reference external" href="https://dash.plotly.com/clientside-callbacks">Dash clientside callbacks</a></p>
+<p><strong>spaday</strong> can combine controls from several packages, keep a draft in the browser, and sync selected fields. The author learns
+an action vocabulary and supplies services for work that requires Python. <a class="reference internal" href="components.html"><span class="std std-doc">Components and design
+systems</span></a> · <a class="reference internal" href="behavior.html"><span class="std std-doc">Actions and bindings</span></a></p>
 </section>
-<section id="callbacks-dash-nicegui-and-reflex">
-<h2>Callbacks: Dash, NiceGUI, and Reflex<a class="headerlink" href="#callbacks-dash-nicegui-and-reflex" title="Link to this heading">¶</a></h2>
-<p>Dash is the closest of the server-side tools to spaday in shape. The layout is a tree declared in
-Python, and behavior is separate from it: callbacks are Python functions with declared inputs and
-outputs, and each one runs over HTTP when an input changes. The server is stateless by design, which is
-why Dash scales out more easily than the session-per-tab tools. For logic that must not round trip,
-Dash has clientside callbacks, which are JavaScript source strings evaluated in the page.</p>
-<p>spaday differs in both halves. Dash’s tree is built from Dash components, which are React components
-wrapped for Python, so a new component means a React build. spaday’s tree is built from any
-web-component library that publishes a <a class="reference external" href="https://github.com/webcomponents/custom-elements-manifest">Custom Elements Manifest</a>, with no wrapper code. Dash’s default
-for behavior is a Python function; spaday’s default is a client-side action. spaday’s escape hatch is a
-handler registered by name, never an evaluated string, and that is what makes a tree safe to send to
-clients you do not trust.</p>
-<p>NiceGUI puts Vue and <a class="reference external" href="https://quasar.dev">Quasar</a> components behind Python event handlers that run over a socket, with each
-client’s state kept in the Python process. Reflex compiles a Python description into a <a class="reference external" href="https://nextjs.org">Next.js</a> app;
-state and event handlers are Python classes on the backend, and events travel over a WebSocket. Both are
-pleasant to write. Both keep the Python process in the loop for every event, and Reflex adds a Node
-build to deployment.</p>
+<section id="bring-your-own-ui-components">
+<h2>Bring your own UI components<a class="headerlink" href="#bring-your-own-ui-components" title="Link to this heading">¶</a></h2>
+<p>Suppose your team already ships <code class="docutils literal notranslate"><span class="pre">&lt;team-picker&gt;</span></code>. Its JavaScript <code class="docutils literal notranslate"><span class="pre">teams</span></code> property takes an array of
+objects, and selecting a team emits a <code class="docutils literal notranslate"><span class="pre">team-selected</span></code> DOM event with the ID in <code class="docutils literal notranslate"><span class="pre">detail.id</span></code>. Load the
+element’s JavaScript and any styles on the page. The Python side can then use that contract directly:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">spaday</span><span class="w"> </span><span class="kn">import</span> <span class="n">SetField</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">event_prop</span>
+
+<span class="n">picker</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="n">element</span><span class="p">(</span><span class="s2">"team-picker"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">prop</span><span class="p">(</span><span class="s2">"teams"</span><span class="p">,</span> <span class="p">[{</span><span class="s2">"id"</span><span class="p">:</span> <span class="s2">"ops"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Operations"</span><span class="p">}])</span>
+    <span class="o">.</span><span class="n">on</span><span class="p">(</span><span class="s2">"team-selected"</span><span class="p">,</span> <span class="n">SetField</span><span class="p">(</span><span class="s2">"team_id"</span><span class="p">,</span> <span class="n">event_prop</span><span class="p">(</span><span class="s2">"detail.id"</span><span class="p">)))</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>Mount the tree with a Store, and selecting Operations writes <code class="docutils literal notranslate"><span class="pre">&quot;ops&quot;</span></code> to its <code class="docutils literal notranslate"><span class="pre">team_id</span></code> field in the
+browser. This takes no Python wrapper or manifest. For a whole design system, generate typed Python
+classes from its Custom Elements Manifest. A <code class="docutils literal notranslate"><span class="pre">ComponentPackage</span></code> can supply the same JavaScript and
+CSS to a served page and a notebook widget. For a library such as Lightweight Charts, whose API
+expects calls to <code class="docutils literal notranslate"><span class="pre">setData</span></code>, write a custom element with a property setter that makes that call.
+<a class="reference internal" href="cem.html"><span class="std std-doc">Generate typed classes</span></a> · <a class="reference internal" href="serving.html#install-an-external-component-package"><span class="std std-ref">Package assets</span></a>
+· <a class="reference internal" href="wrappers.html"><span class="std std-doc">Wrap an imperative library</span></a></p>
+<p>The component you already own matters. NiceGUI also accepts arbitrary HTML tags through
+<code class="docutils literal notranslate"><span class="pre">ui.element</span></code> and supports browser-side event handlers. Gradio’s <code class="docutils literal notranslate"><span class="pre">gr.HTML</span></code> accepts HTML, CSS and
+JavaScript and exposes <code class="docutils literal notranslate"><span class="pre">trigger</span></code> for Gradio events. Reflex provides a Python wrapper API for React
+components, a good fit for an existing React library. Spaday is a good fit when a team’s shared UI
+already exposes web components and the same controls and event bindings belong on a page and in a
+notebook. <a class="reference external" href="https://nicegui.io/documentation/element">NiceGUI elements</a> ·
+<a class="reference external" href="https://gradio.app/guides/custom-HTML-components">Gradio custom HTML components</a> ·
+<a class="reference external" href="https://reflex.dev/docs/wrapping-react/overview/">Reflex React wrappers</a></p>
+</section>
+<section id="what-does-a-click-handler-refer-to">
+<h2>What does a click handler refer to?<a class="headerlink" href="#what-does-a-click-handler-refer-to" title="Link to this heading">¶</a></h2>
+<p>In Reflex, the Python expression <code class="docutils literal notranslate"><span class="pre">rx.button(&quot;−&quot;,</span> <span class="pre">on_click=State.decrement)</span></code> reads like the
+operation the user requested. The author defines <code class="docutils literal notranslate"><span class="pre">decrement</span></code> once on an <code class="docutils literal notranslate"><span class="pre">rx.State</span></code> class.
+When the user clicks, Reflex sends an event to the backend, runs the method against that
+client’s state, and sends the changed values to the React frontend. A method can read the
+current count and subtract one in ordinary Python. Triggers such as input changes can also
+supply arguments to a handler. <a class="reference external" href="https://reflex.dev/docs/advanced-onboarding/how-reflex-works/">Reflex architecture</a>
+· <a class="reference external" href="https://reflex.dev/docs/events/event-arguments/">Event arguments</a></p>
+<p>In spaday the second argument to <code class="docutils literal notranslate"><span class="pre">.on</span></code> is an action. Naming an action once gives the button
+a similarly short spelling. For a Python-owned counter in a browser worker:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">spaday</span><span class="w"> </span><span class="kn">import</span> <span class="n">SendPatch</span><span class="p">,</span> <span class="n">element</span>
+
+<span class="n">decrement</span> <span class="o">=</span> <span class="n">SendPatch</span><span class="p">(</span><span class="s2">"counter"</span><span class="p">,</span> <span class="s2">"step"</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">button</span> <span class="o">=</span> <span class="n">element</span><span class="p">(</span><span class="s2">"button"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="s2">"button"</span><span class="p">)</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="s2">"−"</span><span class="p">)</span><span class="o">.</span><span class="n">on</span><span class="p">(</span><span class="s2">"click"</span><span class="p">,</span> <span class="n">decrement</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>The click sends the model name, field name and value to the worker. The application’s
+<code class="docutils literal notranslate"><span class="pre">WorkerApp</span></code> intent handler interprets <code class="docutils literal notranslate"><span class="pre">step</span></code>, subtracts one from the count, and renders the
+updated tree. The browser applies the diff. That dispatch is extra code compared with the
+Reflex method reference. For a boolean control, a named <code class="docutils literal notranslate"><span class="pre">ToggleField(&quot;expanded&quot;)</span></code> can
+update the browser Store directly. Both bindings serialize with the tree.
+<a class="reference internal" href="pyodide.html"><span class="std std-doc">Worker counter example</span></a> · <a class="reference internal" href="behavior.html"><span class="std std-doc">Store actions</span></a></p>
+<p>Which spelling is useful depends on what the handler needs. NiceGUI can pass event arguments
+to a Python callable. Gradio’s <code class="docutils literal notranslate"><span class="pre">button.click(fn,</span> <span class="pre">inputs,</span> <span class="pre">outputs)</span></code> makes the component values
+a function consumes and produces visible at the binding site. PyScript’s <code class="docutils literal notranslate"><span class="pre">&#64;when</span></code> can attach
+Python running in the browser to a DOM event, including a custom event. A spaday component
+can publish such an event with <code class="docutils literal notranslate"><span class="pre">Emit</span></code>. The host page supplies the Python runtime and listener.
+<a class="reference external" href="https://nicegui.io/documentation/generic_events">NiceGUI events</a> ·
+<a class="reference external" href="https://gradio.app/guides/blocks-and-event-listeners">Gradio event listeners</a> ·
+<a class="reference external" href="https://docs.pyscript.net/2026.6.2/api/events/">PyScript events</a></p>
+<p>For a shared counter, a PyScript listener can call the same Python <code class="docutils literal notranslate"><span class="pre">decrement</span></code> method that runs
+on the host. Bind the button to <code class="docutils literal notranslate"><span class="pre">Emit(&quot;counter-decrement&quot;)</span></code>, load the handler in the browser,
+and have it write the result to the counter’s Spaday Store. Once PyScript and the model are ready,
+the local display can update during the click. Transports carries the change to the other views.</p>
+<p>Concurrent clicks need a merge rule. For example, give each active writer its own entry in a
+transports CRDT map and display their sum. If two views both start at zero and click before either
+receives the other’s update, each shows −1 immediately and both settle on −2. The host can
+decrement its own entry through the same method. Assigning −1 twice to a single shared register
+would lose one click. <a class="reference internal" href="transports.html#bind-collaborative-crdt-fields"><span class="std std-ref">Collaborative fields</span></a></p>
 </section>
 <section id="server-side-reactivity-panel-shiny-and-solara">
 <h2>Server-side reactivity: Panel, Shiny, and Solara<a class="headerlink" href="#server-side-reactivity-panel-shiny-and-solara" title="Link to this heading">¶</a></h2>
 <p>Panel, Shiny for Python, and Solara give you a reactive graph in Python. Widgets are inputs to it,
-dependent values recompute when inputs change, and a Python process per session holds the graph. When
+dependent values recompute when inputs change, and a server deployment maintains reactive state for each session. When
 the interesting work is in Python, this is a strong model: you write the analysis as a reactive graph and
 the UI comes with it. Panel runs on the <a class="reference external" href="https://bokeh.org">Bokeh</a> server and also offers JavaScript links between widgets
 for cases that should not round trip. Shiny’s reactivity is per session and fine-grained. Solara writes
@@ -320,249 +373,36 @@ of a page you own.</p>
 <section id="server-rendered-html-templates-and-htmx">
 <h2>Server-rendered HTML: templates and htmx<a class="headerlink" href="#server-rendered-html-templates-and-htmx" title="Link to this heading">¶</a></h2>
 <p>Django or <a class="reference external" href="https://jinja.palletsprojects.com">Jinja</a> templates, with <a class="reference external" href="https://htmx.org">htmx</a> or <a class="reference external" href="https://turbo.hotwired.dev">Turbo</a> for partial updates, render HTML on the server and swap
-fragments into the page. This is a good fit for CRUD apps with modest interactivity, and it needs no
-client framework at all. Each interaction is still a request, client-side state is whatever the DOM
-holds, and the components are the HTML you write. spaday differs on all three counts. The price is a
-wasm runtime in the page, about a megabyte for the core and another for transports before compression,
-which is the size of an ordinary React bundle and an order of magnitude under a <a class="reference external" href="https://pyodide.org">Pyodide</a> download.</p>
+fragments into the page. This fits CRUD apps where the server already renders the result of an edit. A spaday page loads
+a browser runtime and component assets up front. Subsequent local actions can update the mounted tree
+without fetching another fragment.</p>
 </section>
-<section id="python-in-the-browser-pyscript-pyodide-shinylive-and-panel-s-convert">
-<h2>Python in the browser: PyScript, Pyodide, Shinylive, and Panel’s convert<a class="headerlink" href="#python-in-the-browser-pyscript-pyodide-shinylive-and-panel-s-convert" title="Link to this heading">¶</a></h2>
-<p><a class="reference external" href="https://pyscript.net">PyScript</a>, <a class="reference external" href="https://shinylive.io/py/">Shinylive</a>, and <a class="reference external" href="https://panel.holoviz.org/how_to/wasm/convert.html"><code class="docutils literal notranslate"><span class="pre">panel</span> <span class="pre">convert</span></code></a> take a different route to getting the server out of the
-interaction loop: they run Python itself in the browser through Pyodide. That works, at the cost of a
-multi-megabyte download and several seconds of startup before the first render.</p>
-<p>spaday runs in Pyodide as well; the <a class="reference internal" href="pyodide.html"><span class="std std-doc">standalone examples</span></a> are built that way. The difference
-is that it does not depend on it. Because the tree and its behavior are data, the browser needs only the
-wasm runtime. The Python that produced the tree can be on a server, in a notebook kernel, in Pyodide, or
-already exited: once the tree is written out, Python is not needed to run it.</p>
+<section id="python-in-the-browser">
+<h2>Python in the browser<a class="headerlink" href="#python-in-the-browser" title="Link to this heading">¶</a></h2>
+<p><a class="reference external" href="https://shinylive.io/py/">Shinylive</a>, <a class="reference external" href="https://gradio.app/4.44.1/guides/gradio-lite">Gradio-Lite</a>,
+and <a class="reference external" href="https://panel.holoviz.org/how_to/wasm/convert.html">Panel’s Pyodide export</a> let application code
+run in browser Python. Choose that model when a callback needs a Python library that runs in Pyodide.</p>
+<p>spaday can also build its tree in <a class="reference internal" href="pyodide.html"><span class="std std-doc">Pyodide</span></a>. If Python builds the tree ahead of time,
+the browser needs only the tree, the spaday runtime, and the selected component assets to execute
+local actions.</p>
 </section>
 <section id="the-quansight-criteria-with-spaday-added">
 <h2>The Quansight criteria, with spaday added<a class="headerlink" href="#the-quansight-criteria-with-spaday-added" title="Link to this heading">¶</a></h2>
 <p>In 2022 Quansight published
 <a class="reference external" href="https://quansight.com/post/dash-voila-panel-streamlit-our-thoughts-on-the-big-four-dashboarding-tools/">Dash, Voilà, Panel, and Streamlit: our thoughts on the big four dashboarding tools</a>.
-It is still the most useful short comparison of those four, and it uses more criteria than the one
-question above: where the tool came from, Jupyter integration, scalability, multi-page apps, ease of
-use, authentication, big data, and styling. Its conclusions hold up. Voilà is the simplest and starts a
-kernel per visitor. Streamlit has the tightest feedback loop and does not scale. Dash keeps state in the
-client and scales, but needs web knowledge for anything advanced. Panel is the one for full applications
-in pure Python. This section runs spaday through the same eight criteria so the two can be read
-together.</p>
-<p><strong>Where it came from.</strong> The four were built to publish data science work: a notebook, a script, or a
-Plotly figure, put in front of colleagues. spaday was built for applications with many concurrent users
-and long-lived pages, such as dashboards and control panels, where a server round trip per interaction
-is the thing to avoid. That origin explains most of what follows.</p>
-<p><strong>Jupyter.</strong> Voilà and Panel are notebook-native, Streamlit and Dash are not. spaday’s widget is an
-anywidget, so a tree renders in a cell with its state synced over the comm, and the same tree is served
-as a web page without change. The <a class="reference internal" href="tutorial.html"><span class="std std-doc">tutorial</span></a> is a notebook for that reason. This is closer
-to Panel than to Dash, with one difference: the web app does not need a kernel or a Python session per
-viewer to run what the notebook ran.</p>
-<p><strong>Scalability.</strong> Quansight’s ranking comes down to where state lives: Dash keeps it in the client,
-Panel and Streamlit keep a session per user, Voilà keeps a kernel per user. spaday keeps UI state in the
-client too, in the browser’s signal store. The server holds only a transports model per session, or a
-shared model in a multi-tenant <code class="docutils literal notranslate"><span class="pre">Hub</span></code>, or nothing at all when the page is a static tree plus REST calls.
-Assets are static files. That puts spaday with Dash on this criterion, with one addition: toggles,
-bindings, and routing never reach the server either.</p>
-<p><strong>Multi-page applications.</strong> The post found this hard in Streamlit and Voilà, possible in Dash with web
-knowledge, and covered in Panel by its pipelines. spaday has two layers. A <code class="docutils literal notranslate"><span class="pre">Switch</span></code> bound to a URL
-parameter routes inside one page on the client, with history entries and back/forward, and <code class="docutils literal notranslate"><span class="pre">Lazy</span></code>
-fetches a branch the first time it is shown. For a conventional site, <code class="docutils literal notranslate"><span class="pre">mount_site</span></code> takes a mapping of
-paths to pages and mounts one set of assets for all of them, on Starlette, FastAPI, aiohttp, Flask, or
-Tornado. See <a class="reference internal" href="serving.html"><span class="std std-doc">Serve and embed</span></a>.</p>
-<p><strong>Ease of use.</strong> Getting started is as easy as with any of the four: build a tree, call <code class="docutils literal notranslate"><span class="pre">serve</span></code>, and
-the <a class="reference internal" href="pyodide.html"><span class="std std-doc">standalone examples</span></a> show most of the basics in a few lines each. The components are
-typed Python classes generated from each library’s manifest, so an editor completes props and a bad prop
-value fails in Python before anything is served. There is a learning curve after that, and it is in
-proportion to what becomes reachable: an action vocabulary, bindings against a store, several models on
-one page, routing, and the escape hatches. A Streamlit script has less to learn because it has less to
-reach. In shape spaday is closest to Dash: declare a layout, then attach behavior, except the behavior
-is client-side data instead of Python callbacks.</p>
-<p><strong>Authentication.</strong> None of the four ships it in the open-source version, and neither does spaday. The
-routes spaday needs are ordinary routes on the host framework, so a FastAPI dependency or Starlette
-middleware guards them the same way it guards any other endpoint. A login page can be served with its
-tree inline, so the only route an anonymous user can reach is one HTML page.</p>
-<p><strong>Big data.</strong> The post gives this to Panel for its <a class="reference external" href="https://www.dask.org">Dask</a> and <a class="reference external" href="https://datashader.org">Datashader</a> integration, and that is a
-real advantage when the work is a server-side computation whose result is a picture or an aggregate.
-spaday takes a different route to the same problem and holds its own on it. The UI state never
-carries the data. Data moves as incremental, revisioned patches over transports, so a table of
-100,000 rows is sent once and then receives only the rows that changed, and
-<a class="reference external" href="https://github.com/1kbgz/spaday-regular-table">spaday-regular-table</a> renders only the cells in the
-viewport. <a class="reference external" href="https://github.com/1kbgz/spaday-perspective">spaday-perspective</a> goes further: rows
-stream as Arrow into a browser-side engine that computes views, group-bys, and aggregations locally,
-or the browser holds only the visible slice and every scroll and sort is answered by the server
-engine. In both cases the interaction is fully virtualized, the browser holds only what it shows,
-and spaday syncs the few kilobytes of layout and configuration around it. spaday does not bundle a
-compute engine of its own; it connects to the one you already run, whether that is Perspective, a
-database, or a Dask cluster behind an endpoint.</p>
-<p><strong>Customization and styling.</strong> Dash needs CSS, Streamlit offers little, Panel gained templates. spaday’s
-answer is the design systems it binds to, eight of them at the time of writing, each with its own
-components and theming. Colors and tokens are set from Python through <code class="docutils literal notranslate"><span class="pre">css()</span></code>, dark and light page
-modes follow one root class, and a package’s bundle or a single element can be swapped for your own.
-See <a class="reference internal" href="customizing.html"><span class="std std-doc">Ship your own variant</span></a>.</p>
-<table class="docutils align-default">
-<thead>
-<tr class="row-odd"><th class="head"><p>Criterion</p></th>
-<th class="head"><p><a class="reference external" href="https://dash.plotly.com">Dash</a></p></th>
-<th class="head"><p><a class="reference external" href="https://voila.readthedocs.io">Voilà</a></p></th>
-<th class="head"><p><a class="reference external" href="https://panel.holoviz.org">Panel</a></p></th>
-<th class="head"><p><a class="reference external" href="https://streamlit.io">Streamlit</a></p></th>
-<th class="head"><p>spaday</p></th>
-</tr>
-</thead>
-<tbody>
-<tr class="row-even"><td><p>Built for</p></td>
-<td><p>standalone dashboards</p></td>
-<td><p>publishing notebooks</p></td>
-<td><p>full data applications</p></td>
-<td><p>scripts to tools</p></td>
-<td><p>multi-tenant applications</p></td>
-</tr>
-<tr class="row-odd"><td><p>Jupyter</p></td>
-<td><p>no</p></td>
-<td><p>native</p></td>
-<td><p>native</p></td>
-<td><p>no</p></td>
-<td><p>anywidget; same tree as the web app</p></td>
-</tr>
-<tr class="row-even"><td><p>Scales</p></td>
-<td><p>yes, client state</p></td>
-<td><p>kernel per user</p></td>
-<td><p>session per user</p></td>
-<td><p>session per tab</p></td>
-<td><p>yes, client state; small server model</p></td>
-</tr>
-<tr class="row-odd"><td><p>Multi-page</p></td>
-<td><p>with web knowledge</p></td>
-<td><p>no</p></td>
-<td><p>pipelines</p></td>
-<td><p>awkward</p></td>
-<td><p>client routing and <code class="docutils literal notranslate"><span class="pre">mount_site</span></code></p></td>
-</tr>
-<tr class="row-even"><td><p>Ease of use</p></td>
-<td><p>moderate</p></td>
-<td><p>easiest</p></td>
-<td><p>moderate</p></td>
-<td><p>easiest</p></td>
-<td><p>easy start; curve scales with reach</p></td>
-</tr>
-<tr class="row-odd"><td><p>Authentication</p></td>
-<td><p>enterprise</p></td>
-<td><p>host</p></td>
-<td><p>host</p></td>
-<td><p>host</p></td>
-<td><p>host framework</p></td>
-</tr>
-<tr class="row-even"><td><p>Big data</p></td>
-<td><p>enterprise</p></td>
-<td><p>kernel</p></td>
-<td><p>Dask, Datashader</p></td>
-<td><p>memory-bound</p></td>
-<td><p>patches over transports; virtualized tables</p></td>
-</tr>
-<tr class="row-odd"><td><p>Styling</p></td>
-<td><p>CSS</p></td>
-<td><p>notebook themes</p></td>
-<td><p>templates</p></td>
-<td><p>limited</p></td>
-<td><p>design-system packages, Python tokens</p></td>
-</tr>
-</tbody>
-</table>
-</section>
-<section id="side-by-side">
-<h2>Side by side<a class="headerlink" href="#side-by-side" title="Link to this heading">¶</a></h2>
-<table class="docutils align-default">
-<thead>
-<tr class="row-odd"><th class="head"><p>Tool</p></th>
-<th class="head"><p>Interaction logic runs</p></th>
-<th class="head"><p>Server state per user</p></th>
-<th class="head"><p>Components</p></th>
-<th class="head"><p>Hosts</p></th>
-</tr>
-</thead>
-<tbody>
-<tr class="row-even"><td><p><a class="reference external" href="https://streamlit.io">Streamlit</a></p></td>
-<td><p>Python, script re-run</p></td>
-<td><p>session per tab</p></td>
-<td><p>Streamlit widgets, iframe customs</p></td>
-<td><p>web</p></td>
-</tr>
-<tr class="row-odd"><td><p><a class="reference external" href="https://www.gradio.app">Gradio</a></p></td>
-<td><p>Python function per submit</p></td>
-<td><p>little</p></td>
-<td><p>Gradio components</p></td>
-<td><p>web</p></td>
-</tr>
-<tr class="row-even"><td><p><a class="reference external" href="https://dash.plotly.com">Dash</a></p></td>
-<td><p>Python callbacks over HTTP; optional JS strings</p></td>
-<td><p>none</p></td>
-<td><p>React wrappers</p></td>
-<td><p>web</p></td>
-</tr>
-<tr class="row-odd"><td><p><a class="reference external" href="https://nicegui.io">NiceGUI</a></p></td>
-<td><p>Python handlers over a socket</p></td>
-<td><p>per client</p></td>
-<td><p>Vue and Quasar</p></td>
-<td><p>web</p></td>
-</tr>
-<tr class="row-even"><td><p><a class="reference external" href="https://reflex.dev">Reflex</a></p></td>
-<td><p>Python handlers over a WebSocket</p></td>
-<td><p>per client</p></td>
-<td><p>React, Next.js build</p></td>
-<td><p>web</p></td>
-</tr>
-<tr class="row-odd"><td><p><a class="reference external" href="https://panel.holoviz.org">Panel</a></p></td>
-<td><p>Python reactive graph; optional JS links</p></td>
-<td><p>session</p></td>
-<td><p>Bokeh models, ipywidgets</p></td>
-<td><p>web, notebook, Pyodide</p></td>
-</tr>
-<tr class="row-even"><td><p><a class="reference external" href="https://shiny.posit.co/py/">Shiny</a></p></td>
-<td><p>Python reactive graph</p></td>
-<td><p>session</p></td>
-<td><p>Shiny components</p></td>
-<td><p>web, Shinylive</p></td>
-</tr>
-<tr class="row-odd"><td><p><a class="reference external" href="https://solara.dev">Solara</a></p></td>
-<td><p>Python components on ipywidgets</p></td>
-<td><p>session</p></td>
-<td><p><a class="reference external" href="https://ipywidgets.readthedocs.io">ipywidgets</a></p></td>
-<td><p>web, notebook</p></td>
-</tr>
-<tr class="row-even"><td><p><a class="reference external" href="https://voila.readthedocs.io">Voilà</a></p></td>
-<td><p>Python kernel</p></td>
-<td><p>kernel per viewer</p></td>
-<td><p><a class="reference external" href="https://ipywidgets.readthedocs.io">ipywidgets</a></p></td>
-<td><p>web</p></td>
-</tr>
-<tr class="row-odd"><td><p>JS frontend + Python API</p></td>
-<td><p>your JavaScript</p></td>
-<td><p>as designed</p></td>
-<td><p>npm</p></td>
-<td><p>web</p></td>
-</tr>
-<tr class="row-even"><td><p>Templates + htmx</p></td>
-<td><p>Python per request</p></td>
-<td><p>as designed</p></td>
-<td><p>your HTML</p></td>
-<td><p>web</p></td>
-</tr>
-<tr class="row-odd"><td><p>spaday</p></td>
-<td><p>browser-interpreted actions and bindings; Python by explicit call</p></td>
-<td><p>a transports model, or none</p></td>
-<td><p>any web-component library with a manifest</p></td>
-<td><p>web, embedded, notebook, Pyodide</p></td>
-</tr>
-</tbody>
-</table>
+Several of its deployment questions also apply to spaday:</p>
+<ul class="simple">
+<li><p><strong>Who owns the page?</strong> A notebook view can use widget comms. A web deployment can use the host’s routes, authentication middleware, and model connections. A static tree with local actions needs only its browser assets. <a class="reference internal" href="serving.html"><span class="std std-doc">Serve and embed</span></a></p></li>
+<li><p><strong>Where is the data processed?</strong> Panel integrates with Dask and Datashader for server-side computation. In spaday, a Perspective viewer can aggregate Arrow data in the browser, or connect to a server-side engine. Virtualizing a table limits the cells rendered. Memory use also depends on which engine holds the rows. <a class="reference external" href="https://github.com/1kbgz/spaday-perspective">spaday-perspective</a></p></li>
+<li><p><strong>Who supplies the controls?</strong> Choose a design for spaday’s generic controls or use a package’s concrete elements directly. A team with an existing design system can bind its manifest and keep its themes and browser components. <a class="reference internal" href="customizing.html"><span class="std std-doc">Customizing components</span></a></p></li>
+</ul>
 </section>
 <section id="trade-offs">
 <h2>Trade-offs<a class="headerlink" href="#trade-offs" title="Link to this heading">¶</a></h2>
-<p><strong>Interactions that need Python: on par.</strong> Exploratory analysis and per-click model inference are the
+<p><strong>Interactions that need Python.</strong> Exploratory analysis and per-click model inference are the
 clearest cases. In Streamlit, Panel, or Shiny the handler is a Python function. In spaday it is the same
 function behind an endpoint, called with <code class="docutils literal notranslate"><span class="pre">CallEndpoint</span></code>, or a model edit sent with <code class="docutils literal notranslate"><span class="pre">SendPatch</span></code> that the
-server answers. The Python runs in the same place and costs the same. What differs is everything around
-it: the rest of the page keeps working without a round trip, and the server does not need a session to
-make that call possible.</p>
+server answers. With an endpoint, the application owns the computation and its deployment. Local actions on the page can continue while the request is pending.</p>
 <p><strong>Custom JavaScript: any you need, by reference.</strong> The action vocabulary is small so that a tree
 stays data that is safe to serialize and ship. When a page needs more, <code class="docutils literal notranslate"><span class="pre">NamedJs</span></code> calls a handler
 registered on the page by name, and a <a class="reference internal" href="wrappers.html"><span class="std std-doc">wrapper</span></a> puts an imperative library behind a
@@ -573,15 +413,10 @@ inline.</p>
 <code class="docutils literal notranslate"><span class="pre">fragment</span></code>, which renders a spaday tree in one node of a page you own, and the assets can be mounted
 under a prefix of your app. A team with a React or Vue frontend adds a Python-authored region without
 giving anything up, and two libraries on one page can <a class="reference internal" href="customizing.html"><span class="std std-doc">share one engine</span></a>.</p>
-<p><strong>Multi-tenancy: ahead.</strong> This is where the families separate most. Voilà starts a kernel per viewer.
-Streamlit keeps a session per tab. Panel, Shiny, and Solara keep a session per user with the reactive
-graph inside it. Each user costs an interpreter or a slice of one, and that caps how many users one
-server can hold. spaday was built for the opposite case. Interaction logic runs in the browser, the
-server keeps a small transports model per session, and a <code class="docutils literal notranslate"><span class="pre">Hub</span></code> routes each connection to its own tenant
-session while sharing models across tenants where they should be shared. A page can mirror several
-models at once under separate namespaces, so a global model, a per-tenant model, and a per-tab form can
-all sit on one page with no glue code. A server’s cost per user is a model, not a process, and the same
-tree serves one viewer or a thousand. See <a class="reference internal" href="transports.html"><span class="std std-doc">Sync a UI to a server</span></a>.</p>
+<p><strong>Shared and private state.</strong> A dashboard can show a shared live feed while each viewer edits a
+private form. A transports <code class="docutils literal notranslate"><span class="pre">Hub</span></code> routes connections to tenant sessions, and separate namespaces let
+the tree bind controls to different models. Capacity depends on model sizes, update frequency, and
+how many viewers receive each update. <a class="reference internal" href="transports.html"><span class="std std-doc">Sync a UI to a server</span></a></p>
 <p><strong>Age: behind.</strong> Streamlit and Dash have had years of components, hosting options, and answered
 questions. spaday and its component packages are newer, and its ecosystem is the web-component libraries
 it binds to rather than a catalog of its own. That is a bet that web-component libraries outlast any one
@@ -626,10 +461,13 @@ Python catalog, and the bet is too young to judge.</p>
     <a href="#where-does-the-code-run">Where does the code run?</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
-    <a href="#script-re-run-streamlit-and-gradio">Script re-run: Streamlit and Gradio</a>
+    <a href="#choosing-a-python-ui-framework">Choosing a Python UI framework</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
-    <a href="#callbacks-dash-nicegui-and-reflex">Callbacks: Dash, NiceGUI, and Reflex</a>
+    <a href="#bring-your-own-ui-components">Bring your own UI components</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#what-does-a-click-handler-refer-to">What does a click handler refer to?</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#server-side-reactivity-panel-shiny-and-solara">Server-side reactivity: Panel, Shiny, and Solara</a>
@@ -644,13 +482,10 @@ Python catalog, and the bet is too young to judge.</p>
     <a href="#server-rendered-html-templates-and-htmx">Server-rendered HTML: templates and htmx</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
-    <a href="#python-in-the-browser-pyscript-pyodide-shinylive-and-panel-s-convert">Python in the browser: PyScript, Pyodide, Shinylive, and Panel’s convert</a>
+    <a href="#python-in-the-browser">Python in the browser</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#the-quansight-criteria-with-spaday-added">The Quansight criteria, with spaday added</a>
-  </li>
-  <li class="fd-toc-item" data-depth="1">
-    <a href="#side-by-side">Side by side</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#trade-offs">Trade-offs</a>

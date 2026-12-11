@@ -222,8 +222,10 @@ or <a class="reference external" href="https://1kbgz.github.io/spaday/lite/lab/i
 Python runs in Pyodide, so nothing needs to be installed locally.</p>
 <section id="overview">
 <h1>Overview<a class="headerlink" href="#overview" title="Link to this heading">¶</a></h1>
-<p>Construct a UI as a tree of typed Python components from opt-in packages or any library that ships a
-<a class="reference external" href="https://github.com/webcomponents/custom-elements-manifest">Custom Elements Manifest</a>.
+<p>Build a Python tree from standard HTML tags, your own web components, and controls from opt-in packages.
+Once the page loads a custom element, use its tag, JavaScript properties, and DOM events directly.
+If your design system ships a <a class="reference external" href="https://github.com/webcomponents/custom-elements-manifest">Custom Elements Manifest</a>,
+you can <a class="reference internal" href="docs/src/cem.html"><span class="std std-doc">generate typed Python classes</span></a> for the catalog.
 Attach behavior as <strong>declarative data</strong>: an action DSL (toggle a prop, send a model edit, call an
 endpoint) and reactive <strong>bindings</strong> (a control two-way-bound to a state field, or a prop computed from
 others). spaday’s JavaScript runtime renders the tree to real web components and interprets that
@@ -301,7 +303,7 @@ registers its browser assets with spaday:</p>
 <a class="reference internal" href="docs/src/cem.html"><span class="std std-doc">generate typed classes from a manifest</span></a>.</p></li>
 <li><p><strong><a class="reference internal" href="docs/src/api.html"><span class="std std-doc">API reference</span></a></strong> — the Python surface.</p></li>
 <li><p><strong><a class="reference internal" href="docs/src/concepts.html"><span class="std std-doc">How spaday works</span></a></strong> — the architecture and the reasoning behind it.</p></li>
-<li><p><strong><a class="reference internal" href="docs/src/comparison.html"><span class="std std-doc">How spaday compares to alternatives</span></a></strong> — Streamlit, Dash, Panel, a JS frontend, and when to pick which.</p></li>
+<li><p><strong><a class="reference internal" href="docs/src/comparison.html"><span class="std std-doc">How spaday compares to alternatives</span></a></strong> — when to choose spaday, NiceGUI, Gradio, Reflex, or a dashboard framework.</p></li>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
