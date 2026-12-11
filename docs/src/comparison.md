@@ -47,6 +47,42 @@ controls from several packages, keep a draft in the browser, and sync selected f
 an action vocabulary and supplies services for work that requires Python. [Components and design
 systems](components.md) · [Actions and bindings](behavior.md)
 
+## What does a click handler refer to?
+
+In Reflex, the Python expression `rx.button("−", on_click=State.decrement)` reads like the
+operation the user requested. The author defines `decrement` once on an `rx.State` class.
+When the user clicks, Reflex sends an event to the backend, runs the method against that
+client's state, and sends the changed values to the React frontend. A method can read the
+current count and subtract one in ordinary Python. Triggers such as input changes can also
+supply arguments to a handler. [Reflex architecture](https://reflex.dev/docs/advanced-onboarding/how-reflex-works/)
+· [Event arguments](https://reflex.dev/docs/events/event-arguments/)
+
+In spaday the second argument to `.on` is an action. Naming an action once gives the button
+a similarly short spelling. For a Python-owned counter in a browser worker:
+
+```python
+from spaday import SendPatch, element
+
+decrement = SendPatch("counter", "step", -1)
+button = element("button", type="button").text("−").on("click", decrement)
+```
+
+The click sends the model name, field name and value to the worker. The application's
+`WorkerApp` intent handler interprets `step`, subtracts one from the count, and renders the
+updated tree. The browser applies the diff. That dispatch is extra code compared with the
+Reflex method reference. For a boolean control, a named `ToggleField("expanded")` can
+update the browser Store directly. Both bindings serialize with the tree.
+[Worker counter example](pyodide.md) · [Store actions](behavior.md)
+
+Which spelling is useful depends on what the handler needs. NiceGUI can pass event arguments
+to a Python callable. Gradio's `button.click(fn, inputs, outputs)` makes the component values
+a function consumes and produces visible at the binding site. PyScript's `@when` can attach
+Python running in the browser to a DOM event, including a custom event. A spaday component
+can publish such an event with `Emit`. The host page supplies the Python runtime and listener.
+[NiceGUI events](https://nicegui.io/documentation/generic_events) ·
+[Gradio event listeners](https://gradio.app/guides/blocks-and-event-listeners) ·
+[PyScript events](https://docs.pyscript.net/2026.6.2/api/events/)
+
 ## Server-side reactivity: Panel, Shiny, and Solara
 
 Panel, Shiny for Python, and Solara give you a reactive graph in Python. Widgets are inputs to it,
