@@ -42,10 +42,42 @@ fragments](https://docs.streamlit.io/develop/concepts/architecture/fragments)
 **Dash** connects component inputs and outputs with callbacks. A callback can call Python on the server or run a JavaScript
 function in the browser. [Dash clientside callbacks](https://dash.plotly.com/clientside-callbacks)
 
-**spaday** generates typed Python bindings from a component library's manifest. A tree can combine
-controls from several packages, keep a draft in the browser, and sync selected fields. The author learns
+**spaday** can combine controls from several packages, keep a draft in the browser, and sync selected fields. The author learns
 an action vocabulary and supplies services for work that requires Python. [Components and design
 systems](components.md) · [Actions and bindings](behavior.md)
+
+## Bring your own UI components
+
+Suppose your team already ships `<team-picker>`. Its JavaScript `teams` property takes an array of
+objects, and selecting a team emits a `team-selected` DOM event with the ID in `detail.id`. Load the
+element's JavaScript and any styles on the page. The Python side can then use that contract directly:
+
+```python
+from spaday import SetField, element, event_prop
+
+picker = (
+    element("team-picker")
+    .prop("teams", [{"id": "ops", "name": "Operations"}])
+    .on("team-selected", SetField("team_id", event_prop("detail.id")))
+)
+```
+
+Mount the tree with a Store, and selecting Operations writes `"ops"` to its `team_id` field in the
+browser. This takes no Python wrapper or manifest. For a whole design system, generate typed Python
+classes from its Custom Elements Manifest. A `ComponentPackage` can supply the same JavaScript and
+CSS to a served page and a notebook widget. For a library such as Lightweight Charts, whose API
+expects calls to `setData`, write a custom element with a property setter that makes that call.
+[Generate typed classes](cem.md) · [Package assets](serving.md#install-an-external-component-package)
+· [Wrap an imperative library](wrappers.md)
+
+The component you already own matters. NiceGUI also accepts arbitrary HTML tags through
+`ui.element` and supports browser-side event handlers. Gradio's `gr.HTML` accepts HTML, CSS and
+JavaScript and exposes `trigger` for Gradio events. Reflex provides a Python wrapper API for React
+components, a good fit for an existing React library. Spaday is a good fit when a team's shared UI
+already exposes web components and the same controls and event bindings belong on a page and in a
+notebook. [NiceGUI elements](https://nicegui.io/documentation/element) ·
+[Gradio custom HTML components](https://gradio.app/guides/custom-HTML-components) ·
+[Reflex React wrappers](https://reflex.dev/docs/wrapping-react/overview/)
 
 ## What does a click handler refer to?
 

@@ -18,8 +18,10 @@ Python runs in Pyodide, so nothing needs to be installed locally.
 
 ## Overview
 
-Construct a UI as a tree of typed Python components from opt-in packages or any library that ships a
-[Custom Elements Manifest](https://github.com/webcomponents/custom-elements-manifest).
+Build a Python tree from standard HTML tags, your own web components, and controls from opt-in packages.
+Once the page loads a custom element, use its tag, JavaScript properties, and DOM events directly.
+If your design system ships a [Custom Elements Manifest](https://github.com/webcomponents/custom-elements-manifest),
+you can [generate typed Python classes](docs/src/cem.md) for the catalog.
 Attach behavior as **declarative data**: an action DSL (toggle a prop, send a model edit, call an
 endpoint) and reactive **bindings** (a control two-way-bound to a state field, or a prop computed from
 others). spaday's JavaScript runtime renders the tree to real web components and interprets that
