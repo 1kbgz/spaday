@@ -10,7 +10,19 @@
           "name": "RecordPicker",
           "customElement": true,
           "tagName": "record-picker",
-          "events": [{ "name": "record-selected" }]
+          "events": [
+            {
+              "name": "record-selected"
+            }
+          ],
+          "attributes": [
+            {
+              "name": "record-id",
+              "type": {
+                "text": "string"
+              }
+            }
+          ]
         }
       ]
     }

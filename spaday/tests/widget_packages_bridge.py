@@ -2,7 +2,6 @@
 
 import base64
 import json
-import runpy
 import sys
 from pathlib import Path
 from unittest.mock import Mock
@@ -15,10 +14,9 @@ if sys.argv[1:] == ["runtime"]:
     package = ComponentPackage("uses-runtime", assets, (("js", "index.js"),), requires={"@1kbgz/spaday": f"^{__version__}"})
     widget = Widget(element("button").on("click", NamedJs("probe")), packages=[package])
 elif sys.argv[1:] == ["record-picker"]:
-    directory = Path(__file__).resolve().parents[2] / "examples/record_picker"
-    sys.path.insert(0, str(directory))
-    picker = runpy.run_path(str(directory / "picker.py"))
-    widget = Widget(picker["page"](), packages=[picker["package"]], state={"selected": ""})
+    from spaday.examples.record_picker.picker import package, page
+
+    widget = Widget(page(), packages=[package], state={"selected": ""})
 else:
     widget = Widget(
         element("div", element("wa-input", id="name").bind("value", "name", mode="two-way"), element("wa-button", "Save")),

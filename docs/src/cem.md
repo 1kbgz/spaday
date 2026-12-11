@@ -74,14 +74,13 @@ Inspect `RecordPicker.schema.events` for the complete manifest list.
 An event name alone does not describe its payload. The element in this example
 sends a record ID in `detail.id`.
 
-The [record picker](../../examples/record_picker/picker.py) uses one package descriptor for
-its JavaScript and CSS. From the checkout, run the following in a Python session or notebook
-started in `examples/record_picker`. To regenerate the included class, run
+The [record picker](../../spaday/examples/record_picker/picker.py) uses one package descriptor for
+its JavaScript and CSS. To regenerate the included class in `spaday/examples/record_picker`, run
 `spaday-cem custom-elements.json --event-names -o record_components.py`. Opt-in event names
 require a Spaday runtime that provides `Component.Events`. The default generator output is unchanged.
 
 ```python
-from picker import package, page
+from spaday.examples.record_picker.picker import package, page
 from spaday.backends.starlette import serve
 from spaday import Widget
 
@@ -90,5 +89,5 @@ widget = Widget(page(), packages=[package], state={"selected": ""})
 ```
 
 Serve `app` with Uvicorn or display `widget` in a cell. The page serves the assets over HTTP.
-The notebook loads the selected package through widget comms. Clicking **Choose Operations**
+The notebook loads the selected package through widget comms. Clicking **Choose record**
 sets the output to `ops` in either host. Existing bindings can pass any DOM event string to `.on`.

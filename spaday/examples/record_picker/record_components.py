@@ -11,7 +11,14 @@ __all__ = ["RecordPicker"]
 
 class RecordPicker(Component):
     tag = "record-picker"
-    schema = ComponentSchema(tag="record-picker", class_name="RecordPicker", summary=None, props=(), events=("record-selected",), slots=())
+    schema = ComponentSchema(
+        tag="record-picker",
+        class_name="RecordPicker",
+        summary=None,
+        props=(PropertySchema(name="record-id", kind="string", choices=(), default=None, description=None),),
+        events=("record-selected",),
+        slots=(),
+    )
 
     class Events(Component.Events):
         record_selected = "record-selected"
@@ -20,6 +27,14 @@ class RecordPicker(Component):
         self,
         *children: Child,
         key: str | None = None,
+        record_id: str | None = None,
         **props: Any,
     ) -> None:
-        super().__init__(*children, key=key, **props)
+        super().__init__(
+            *children,
+            key=key,
+            props={
+                "record-id": record_id,
+            },
+            **props,
+        )
