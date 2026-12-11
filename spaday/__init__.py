@@ -17,6 +17,7 @@ from .actions import (
     SetStorage,
     Toggle,
     ToggleField,
+    add,
     all_,
     any_,
     arr,
@@ -154,6 +155,7 @@ __all__ = [
     # framed wire (tree/patch over transports' Frame + JSON/msgpack codecs)
     "encode_frame",
     "eq",
+    "add",
     "event_closest",
     "event_prop",
     "event_value",

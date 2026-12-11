@@ -199,17 +199,22 @@ def scope(reference: str) -> Expr:
     return _Scope(name, path)
 
 
-class _Eq(Expr):
-    def __init__(self, a: Any, b: Any) -> None:
-        self.a, self.b = a, b
+class _Binary(Expr):
+    def __init__(self, kind: str, a: Any, b: Any) -> None:
+        self.kind, self.a, self.b = kind, a, b
 
     def to_dict(self) -> dict[str, Any]:
-        return {"expr": "eq", "a": _expr(self.a).to_dict(), "b": _expr(self.b).to_dict()}
+        return {"expr": self.kind, "a": _expr(self.a).to_dict(), "b": _expr(self.b).to_dict()}
 
 
 def eq(a: Any, b: Any) -> Expr:
     """True when two expressions are equal, e.g. ``eq(field("mode"), "advanced")``."""
-    return _Eq(a, b)
+    return _Binary("eq", a, b)
+
+
+def add(a: Any, b: Any) -> Expr:
+    """Add two browser numbers. Nonnumeric values or operands/results outside ±(2**53 - 1) produce null."""
+    return _Binary("add", a, b)
 
 
 class _All(Expr):

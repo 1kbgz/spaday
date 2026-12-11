@@ -116,6 +116,8 @@ pub enum Expr {
     Scope { name: String, path: String },
     /// Strict equality of two expressions.
     Eq { a: Box<Expr>, b: Box<Expr> },
+    /// Add numeric operands within the JS safe integer range, yielding null for invalid inputs or out-of-range results.
+    Add { a: Box<Expr>, b: Box<Expr> },
     /// True when every expression is truthy.
     All { of: Vec<Expr> },
     /// True when any expression is truthy.

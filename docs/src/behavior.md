@@ -607,3 +607,21 @@ timer or in-flight request for that key. Only the latest response updates `match
 Use a distinct key for each independent search in a Store. The pending flag, if configured,
 covers the wait and the request. Removing the control cancels both. Omit `debounce_ms`
 or use zero to start immediately. The accepted interval is 0 to 65,535 milliseconds.
+
+## Change a quantity and compute a total
+
+A quantity stepper and a total across two locations both use numeric addition. Seed a Store
+with `{"picked": 2, "remaining": 3}` and mount these elements in the same tree:
+
+```python
+from spaday import SetField, add, element, field
+
+pick_one = element("button", "Pick one").on("click", SetField("picked", add(field("picked"), 1)))
+total = element("output").compute("textContent", add(field("picked"), field("remaining")))
+```
+
+The first click changes the picked count to 3 and the total to 6. Use a negative operand
+for a decrement. Both operands must be numbers. Missing fields, strings, booleans, and
+nonfinite numbers produce `null`. Operands and the result must fit within ±(2⁵³ − 1),
+the range in which browsers can represent every integer. Fractional values use double precision. Use a numeric input's `valueAsNumber` when passing its
+value to `add`. Use `concat` for text.

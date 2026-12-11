@@ -462,6 +462,22 @@ def test_request_debounce_interval():
     assert Request("search").to_dict() == {"key": "search"}
     for delay in [0, 200, 65535]:
         assert Request("search", debounce_ms=delay).to_dict()["debounce_ms"] == delay
-    for invalid in [-1, 65536, 0.1, True]:
-        with pytest.raises(ValueError, match="debounce_ms"):
-            Request("search", debounce_ms=invalid)
+
+
+@pytest.mark.parametrize("invalid", [-1, 65536, 0.1, True])
+def test_invalid_request_debounce_interval(invalid):
+    from spaday import Request
+
+    with pytest.raises(ValueError, match="debounce_ms"):
+        Request("search", debounce_ms=invalid)
+
+
+def test_numeric_add_round_trips_in_actions_and_computed_bindings():
+    from spaday import SetField, add, element, field, validate_action, validate_binding
+
+    expr = add(field("picked"), -1)
+    expected = {"expr": "add", "a": {"expr": "field", "name": "picked"}, "b": {"expr": "lit", "value": -1}}
+    change = SetField("picked", expr).to_dict()
+    assert validate_action(change)["value"] == expected
+    binding = element("output").compute("textContent", expr).to_node()["bindings"]["textContent"]
+    assert validate_binding(binding)["compute"] == expected
