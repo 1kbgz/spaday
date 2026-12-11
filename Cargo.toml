@@ -1,6 +1,6 @@
 [package]
 name = "spaday_py"
-version = "0.14.5"
+version = "0.14.6"
 edition = "2021"
 publish = false
 
