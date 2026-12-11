@@ -78,6 +78,33 @@ test("WebAwesome tabs reveal invalid fields and save/preview use server response
   expect(errors).toEqual([]);
 });
 
+test("open Details offline and save the edited draft once online", async ({
+  page,
+  context,
+}) => {
+  const saves = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && new URL(req.url()).pathname === "/save")
+      saves.push(req.postDataJSON());
+  });
+  await page.goto(origin);
+  await page.locator('wa-tab[panel="contact"]').click();
+  const name = page.locator('[name="name"]');
+  await expect(name).toBeHidden();
+  await context.setOffline(true);
+  await page.locator('wa-tab[panel="details"]').click();
+  await expect(name).toBeVisible();
+  await name.fill("Grace");
+  expect(saves).toEqual([]);
+
+  await context.setOffline(false);
+  const saved = page.waitForResponse((res) => res.url() === origin + "/save");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(page.locator("#form-status")).toHaveText("Saved");
+  expect(saves).toEqual([{ name: "Grace", email: "ada@example.test" }]);
+});
+
 test("keyboard tab selection and submission reveal the invalid panel", async ({
   page,
 }) => {

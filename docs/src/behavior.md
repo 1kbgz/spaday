@@ -549,3 +549,41 @@ sets `{ok: true, error: null}`. Omit `result` when feedback is unnecessary.
 Clipboard access still requires browser permission and a secure context. Some browsers reject a
 write after an asynchronous save because the original user activation has expired. In that case,
 show a separate copy button using the saved URL; the action does not bypass browser restrictions.
+
+## Test a local interaction and a server request
+
+Serve the app and use a browser context per test. Load the page online so the browser has its
+component assets. Open Contact in the tabbed form, take the context offline, then click Details.
+The Name field should become visible. Edit it, restore connectivity and click Save.
+
+Observe real requests with Playwright’s `page.on("request", ...)`. Filter by the endpoint and
+method, record the parsed bodies, and assert that the list stays empty during the offline edit.
+After Save, wait for its response and the application's saved indicator. Assert the list contains
+exactly the submitted draft. Counting requests also catches a second listener submitting the form.
+
+```javascript
+const saves = [];
+page.on("request", (req) => {
+  if (req.method() === "POST" && new URL(req.url()).pathname === "/save")
+    saves.push(req.postDataJSON());
+});
+await context.setOffline(true);
+await page.locator('wa-tab[panel="details"]').click();
+await page.getByLabel("Name").fill("Grace");
+expect(saves).toEqual([]);
+await context.setOffline(false);
+const saved = page.waitForResponse((res) => new URL(res.url()).pathname === "/save");
+await page.getByRole("button", { name: "Save", exact: true }).click();
+expect((await saved).ok()).toBe(true);
+expect(saves).toEqual([{ name: "Grace", email: "ada@example.test" }]);
+```
+
+The [tabbed form test](../../js/tests/tabbed-form.spec.js) starts its Starlette app on a free
+port and exercises that sequence. The [settings form test](../../js/tests/examples-visual.spec.js)
+uses the same pattern with a local Reset action and a different save endpoint. From a development
+checkout with the browser assets built, run both:
+
+```bash
+cd js
+pnpm exec playwright test -g 'open Details offline|webawesome_forms paints'
+```

@@ -187,6 +187,35 @@ test.describe("example visual smoke tests", () => {
           expect(colors.background).toBe("rgb(15, 23, 42)");
         }
 
+        if (example.name === "webawesome_forms") {
+          const name = page.getByRole("textbox", { name: "Display name" });
+          const submitted = [];
+          page.on("request", (request) => {
+            if (
+              request.method() === "POST" &&
+              request.url() === server.origin + "/api/settings"
+            )
+              submitted.push(request.postDataJSON());
+          });
+          await page.context().setOffline(true);
+          await name.fill("Temporary");
+          await page.getByRole("button", { name: "Reset" }).click();
+          await expect(name).toHaveValue("Ada Lovelace");
+          await name.fill("Grace");
+          expect(submitted).toEqual([]);
+          await page.context().setOffline(false);
+          await page.getByRole("button", { name: "Save settings" }).click();
+          await expect(page.getByText("Settings saved.")).toBeVisible();
+          expect(submitted).toEqual([
+            {
+              name: "Grace",
+              email: "ada@example.com",
+              role: "engineer",
+              accent: "#2563eb",
+            },
+          ]);
+        }
+
         if (example.name === "windowed_collection") {
           const rows = page.locator("spa-each spa-row");
           await expect(rows).toHaveCount(16);
