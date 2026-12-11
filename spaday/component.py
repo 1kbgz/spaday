@@ -162,6 +162,14 @@ class Component:
     used by component catalogs; hand-authored catalog components may set it explicitly.
     """
 
+    class Events:
+        """Common DOM events for completion at an `.on` binding."""
+
+        click = "click"
+        change = "change"
+        input = "input"
+        submit = "submit"
+
     tag: str = ""
     schema: ClassVar[ComponentSchema | None] = None
     #: Reject unknown keywords at construction (see :meth:`set_strict_props`). Off by default.
