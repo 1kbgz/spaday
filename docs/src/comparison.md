@@ -115,6 +115,17 @@ can publish such an event with `Emit`. The host page supplies the Python runtime
 [Gradio event listeners](https://gradio.app/guides/blocks-and-event-listeners) ·
 [PyScript events](https://docs.pyscript.net/2026.6.2/api/events/)
 
+For a shared counter, a PyScript listener can call the same Python `decrement` method that runs
+on the host. Bind the button to `Emit("counter-decrement")`, load the handler in the browser,
+and have it write the result to the counter's Spaday Store. Once PyScript and the model are ready,
+the local display can update during the click. Transports carries the change to the other views.
+
+Concurrent clicks need a merge rule. For example, give each active writer its own entry in a
+transports CRDT map and display their sum. If two views both start at zero and click before either
+receives the other's update, each shows −1 immediately and both settle on −2. The host can
+decrement its own entry through the same method. Assigning −1 twice to a single shared register
+would lose one click. [Collaborative fields](transports.md#bind-collaborative-crdt-fields)
+
 ## Server-side reactivity: Panel, Shiny, and Solara
 
 Panel, Shiny for Python, and Solara give you a reactive graph in Python. Widgets are inputs to it,
