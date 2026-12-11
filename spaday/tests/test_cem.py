@@ -323,10 +323,12 @@ def test_generated_and_runtime_event_names_keep_wire_spelling(tmp_path):
     exec(generate(str(manifest), event_names=True), module)
     for picker in [module["RecordPicker"], classes(str(manifest), "RecordPicker")]:
         assert picker.Events.click == "click"
-        assert picker.Events.record_selected == "record-selected"
+        selected = getattr(picker.Events, "record_selected")
+        assert selected == "record-selected"
         assert not hasattr(picker.Events, "a_b")
+        assert picker.schema is not None
         assert set(picker.schema.events) == set(events)
-        assert set(picker().on(picker.Events.record_selected, Emit("save")).on("scope:event", Emit("save")).to_node()["events"]) == {
+        assert set(picker().on(selected, Emit("save")).on("scope:event", Emit("save")).to_node()["events"]) == {
             "record-selected",
             "scope:event",
         }
