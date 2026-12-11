@@ -206,3 +206,16 @@ The browser sends the file directly. For a single-file submission the route chec
 a result with another file input so the user can retry. The 64 KiB check applies to the
 parsed file. Set an ingress request-size limit in the host deployment if uploads need a
 network limit. This workflow requires no custom JavaScript or upload action.
+
+## Follow a queued export
+
+Run `python -m spaday.examples.export_jobs` and open two tabs. Start a sample export in each.
+The [host](./export_jobs.py) admits one running export, returns a job ID immediately and
+publishes progress to a read-only transports model. Cancel the running export to let the
+queued one proceed. Reload the second tab to resume viewing its job via the ID in the URL.
+The incomplete sample demonstrates a failed export.
+
+The example is a shared workspace in a single process. All viewers can see and cancel its
+exports. It retains up to 32 jobs and evicts completed entries when space is needed. For
+private exports, scope model subscriptions and HTTP commands to the authenticated user.
+Use the host’s job store and worker pool when jobs must survive a process restart.
