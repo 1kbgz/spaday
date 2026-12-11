@@ -18,6 +18,26 @@ supplies the component assets and any endpoints or model connections the tree us
 when the same controls belong in both an analyst's notebook and a production dashboard.
 [Serving and embedding](serving.md) · [Notebook widgets](notebook.md)
 
+## Side by side
+
+The state column describes a typical server deployment. Browser-only exports and client-side
+handlers can change which interactions reach Python.
+
+| Tool                                                                               | Where an interaction runs                                                           | State per viewer                                                   | Components                                            | Common hosts                            |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------- | --------------------------------------- |
+| [Streamlit](https://docs.streamlit.io/develop/concepts/architecture/session-state) | Python reruns the script or a fragment                                              | Session per browser tab                                            | Built-in widgets and custom components                | Web app                                 |
+| [Gradio](https://gradio.app/guides/state-in-blocks)                                | Python function or a browser-side listener                                          | Optional session state in `gr.State`                               | Gradio controls and custom HTML components            | Web app, notebook, Gradio-Lite          |
+| [Dash](https://dash.plotly.com/sharing-data-between-callbacks)                     | Python callback or clientside JavaScript                                            | Stateless callback workers, browser or shared storage for app data | React components with Python bindings                 | Web app, Jupyter                        |
+| [NiceGUI](https://nicegui.io/documentation/element)                                | Python event handler or browser-side JavaScript                                     | Python can keep per-client state                                   | Vue, Quasar, arbitrary HTML tags                      | Web app, native window                  |
+| [Reflex](https://reflex.dev/docs/advanced-onboarding/how-reflex-works/)            | Backend Python handlers, browser-side expressions and event actions                 | Backend state per client                                           | React components and Python wrappers                  | Web app                                 |
+| [Panel](https://panel.holoviz.org/)                                                | Reactive Python functions or JavaScript links                                       | Bokeh document per server session                                  | Panel components, Bokeh models, ipywidgets            | Web app, notebook, Pyodide export       |
+| [Shiny for Python](https://shiny.posit.co/py/)                                     | Reactive Python functions                                                           | Reactive state per server session                                  | Shiny inputs and outputs, ipywidgets via shinywidgets | Web app, Shinylive                      |
+| [Solara](https://solara.dev/documentation/advanced/understanding/solara-server)    | Python components and widget callbacks                                              | Virtual kernel per page on Solara server                           | React-style Python components, ipywidgets             | Web app, notebook                       |
+| [Voilà](https://voila.readthedocs.io/)                                             | Notebook callbacks in Python                                                        | Kernel per viewer                                                  | Notebook outputs and ipywidgets                       | Web app served from a notebook          |
+| JavaScript frontend + Python API                                                   | Browser JavaScript, Python for API requests                                         | App chooses browser, server, or both                               | React, Vue, Svelte, or other npm packages             | Web app, embedded UI                    |
+| [Templates + htmx](https://htmx.org/docs/)                                         | Server renders HTML on request, browser swaps fragments                             | App chooses what persists between requests                         | HTML from the app's templates                         | Web app                                 |
+| spaday                                                                             | Browser actions and bindings, Python through an endpoint, model, or browser runtime | Browser Store, optional shared or per-session model                | HTML, custom elements, typed design-system packages   | Web app, embedded UI, notebook, Pyodide |
+
 ## Choosing a Python UI framework
 
 **Gradio** is a good fit for a model demo. Give `Interface` a Python function and its input and output types. For expensive work, event
@@ -35,12 +55,15 @@ Python and sends state changes over a WebSocket. This fits a team that wants to 
 library and manage page state with Python classes. [How Reflex
 works](https://reflex.dev/docs/advanced-onboarding/how-reflex-works/)
 
-**Streamlit** lets the script describe the page in execution order. A fragment can rerun just the part
-that depends on a changed input. [Streamlit
-fragments](https://docs.streamlit.io/develop/concepts/architecture/fragments)
+**Streamlit** fits an analysis you can already run top to bottom. The script describes the page in
+execution order, and Session State retains values across reruns in the same tab. A fragment can rerun
+just the part that depends on a changed input. [Streamlit fragments](https://docs.streamlit.io/develop/concepts/architecture/fragments)
 
-**Dash** connects component inputs and outputs with callbacks. A callback can call Python on the server or run a JavaScript
-function in the browser. [Dash clientside callbacks](https://dash.plotly.com/clientside-callbacks)
+**Dash** fits a dashboard whose figures share inputs. Declare a component tree in Python and connect
+component properties with callbacks. A server callback can run on any available worker, so store
+shared data somewhere each worker can reach. A clientside callback runs JavaScript in the browser.
+[Dash callbacks and shared state](https://dash.plotly.com/sharing-data-between-callbacks) ·
+[Clientside callbacks](https://dash.plotly.com/clientside-callbacks)
 
 **spaday** can combine controls from several packages, keep a draft in the browser, and sync selected fields. The author learns
 an action vocabulary and supplies services for work that requires Python. [Components and design
@@ -175,7 +198,7 @@ without fetching another fragment.
 
 ## Python in the browser
 
-[Shinylive](https://shinylive.io/py/), [Gradio-Lite](https://gradio.app/4.44.1/guides/gradio-lite),
+[PyScript](https://pyscript.net/), [Shinylive](https://shinylive.io/py/), [Gradio-Lite](https://gradio.app/4.44.1/guides/gradio-lite),
 and [Panel's Pyodide export](https://panel.holoviz.org/how_to/wasm/convert.html) let application code
 run in browser Python. Choose that model when a callback needs a Python library that runs in Pyodide.
 
@@ -187,11 +210,25 @@ local actions.
 
 In 2022 Quansight published
 [Dash, Voilà, Panel, and Streamlit: our thoughts on the big four dashboarding tools](https://quansight.com/post/dash-voila-panel-streamlit-our-thoughts-on-the-big-four-dashboarding-tools/).
-Several of its deployment questions also apply to spaday:
+The table revisits its eight criteria with current framework APIs. For scalability, it lists the
+resources a deployment keeps for each viewer. For ease of use, it shows what an author starts with.
 
-- **Who owns the page?** A notebook view can use widget comms. A web deployment can use the host's routes, authentication middleware, and model connections. A static tree with local actions needs only its browser assets. [Serve and embed](serving.md)
-- **Where is the data processed?** Panel integrates with Dask and Datashader for server-side computation. In spaday, a Perspective viewer can aggregate Arrow data in the browser, or connect to a server-side engine. Virtualizing a table limits the cells rendered. Memory use also depends on which engine holds the rows. [spaday-perspective](https://github.com/1kbgz/spaday-perspective)
-- **Who supplies the controls?** Choose a design for spaday's generic controls or use a package's concrete elements directly. A team with an existing design system can bind its manifest and keep its themes and browser components. [Customizing components](customizing.md)
+| Criterion      | Dash                                                                                 | Voilà                                                                                             | Panel                                                                                                | Streamlit                                                                                            | spaday                                                             |
+| -------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Built for      | Interactive analytical dashboards                                                    | Publishing an existing notebook                                                                   | Reactive data applications                                                                           | Turning Python scripts into apps                                                                     | Browser UIs with local interactions and optional shared models     |
+| Jupyter        | [Run Dash in a notebook](https://dash.plotly.com/dash-in-jupyter)                    | Notebook is the application                                                                       | Display and develop components in cells                                                              | An app runs as a Streamlit script                                                                    | Display the same tree as an anywidget or web page                  |
+| Scalability    | Stateless callback workers, app chooses storage                                      | One kernel per connected viewer                                                                   | Per-session document on the Bokeh server                                                             | Per-tab session with Python reruns                                                                   | Browser Store, optional transports session or shared model         |
+| Multi-page     | [Dash Pages](https://dash.plotly.com/urls)                                           | Serve a directory of notebooks                                                                    | [Serve multiple apps at distinct paths](https://panel.holoviz.org/tutorials/intermediate/serve.html) | [Page and navigation APIs](https://docs.streamlit.io/develop/api-reference/navigation/st.navigation) | URL-bound `Switch` within a page, `mount_site` for separate routes |
+| Ease of use    | Declare a layout and connect properties with callbacks                               | Run Voilà on a working widget notebook                                                            | Bind a Python function to widgets                                                                    | Add widget and output calls to a script                                                              | Build a tree, attach actions or bindings, and serve it             |
+| Authentication | [Basic Auth or Dash Enterprise](https://dash.plotly.com/authentication)              | Use the [host deployment](https://voila.readthedocs.io/en/stable/deploy.html), such as JupyterHub | [OAuth providers](https://panel.holoviz.org/how_to/authentication/configuration.html)                | [OpenID Connect with `st.login`](https://docs.streamlit.io/develop/api-reference/user/st.login)      | Protect page, asset, API and wire routes in the host framework     |
+| Big data       | [Fetch grid rows in blocks](https://dash.plotly.com/dash-ag-grid/infinite-row-model) | Aggregate in the kernel before displaying results                                                 | Dask and Datashader for server-side aggregation                                                      | [Dataframes and lazy data sources](https://docs.streamlit.io/develop/concepts/design/dataframes)     | Virtualized tables, browser or server-side Perspective engine      |
+| Styling        | Component props and CSS                                                              | [Notebook templates](https://voila.readthedocs.io/en/latest/customize.html)                       | Templates and themes                                                                                 | App theme and custom components                                                                      | Design-system packages and CSS custom properties via `css()`       |
+
+Three choices matter when deploying spaday:
+
+- **Who owns the page?** A notebook view can use widget comms. On a website, `mount_site` lets several pages share assets and the host's authentication middleware. Within one page, a URL-bound `Switch` supports back and forward navigation, and `Lazy` can fetch a branch when it first opens. A static tree with local actions needs only its browser assets. [Serve and embed](serving.md)
+- **Where is the data processed?** Panel integrates with Dask and Datashader for server-side computation. In spaday, regular-table renders the visible cells. A Perspective viewer can aggregate Arrow data in the browser, or connect to a server-side engine. Virtualizing a table limits the cells rendered. Memory use also depends on which engine holds the rows. [spaday-regular-table](https://github.com/1kbgz/spaday-regular-table) · [spaday-perspective](https://github.com/1kbgz/spaday-perspective)
+- **Who supplies the controls?** Choose a design for spaday's generic controls or use a package's concrete elements directly. A team with an existing design system can bind its manifest, set theme tokens from Python and replace individual elements with its own variants. [Customizing components](customizing.md)
 
 ## Trade-offs
 
