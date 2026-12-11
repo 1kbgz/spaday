@@ -197,3 +197,12 @@ pn.panel(widget)
 The [CodeMirror shared-table example](https://github.com/1kbgz/spaday-codemirror/blob/main/spaday_codemirror/shared_table.py)
 combines editor and table selections on one connection using independent awareness scopes. Its Python
 page displays remote state as lists; applications choose their own indicators and overlays.
+
+## Upload a file
+
+Run `python -m spaday.examples.file_upload` and open the local address printed by Uvicorn.
+The [file upload example](./file_upload.py) posts a native multipart form to Starlette.
+The browser sends the file directly. For a single-file submission the route checks size and encoding and returns
+a result with another file input so the user can retry. The 64 KiB check applies to the
+parsed file. Set an ingress request-size limit in the host deployment if uploads need a
+network limit. This workflow requires no custom JavaScript or upload action.

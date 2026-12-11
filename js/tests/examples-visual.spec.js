@@ -17,6 +17,7 @@ const EXAMPLES = [
   { name: "data_dashboard", selector: "spa-app" },
   { name: "devices", selector: "article" },
   { name: "embed", path: "/spaday/", selector: "spa-app" },
+  { name: "file_upload", selector: "input[type=file]" },
   { name: "form", selector: "wa-input" },
   { name: "fragment", selector: "#spaday-root wa-button" },
   { name: "gateway", selector: "perspective-panel" },
@@ -185,6 +186,38 @@ test.describe("example visual smoke tests", () => {
           });
           expect(colors.color).toBe("rgb(226, 232, 240)");
           expect(colors.background).toBe("rgb(15, 23, 42)");
+        }
+
+        if (example.name === "file_upload") {
+          for (const [bytes, status, message] of [
+            [
+              Buffer.from([0xff]),
+              422,
+              "File must contain UTF-8 text. Choose another file.",
+            ],
+            [
+              Buffer.alloc(65537),
+              413,
+              "File exceeds 64 KiB. Choose a smaller file.",
+            ],
+            [Buffer.from("one\ntwo"), 200, "Imported 2 lines."],
+          ]) {
+            await page
+              .getByLabel("Text file")
+              .setInputFiles({
+                name: "sample.txt",
+                mimeType: "text/plain",
+                buffer: bytes,
+              });
+            const result = page.waitForResponse(
+              (res) =>
+                res.url() === server.origin + "/import" &&
+                res.request().method() === "POST",
+            );
+            await page.getByRole("button", { name: "Import" }).click();
+            expect((await result).status()).toBe(status);
+            await expect(page.getByRole("status")).toHaveText(message);
+          }
         }
 
         if (example.name === "webawesome_forms") {
