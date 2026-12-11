@@ -454,3 +454,14 @@ def test_composed_emit_round_trips_through_shared_core():
     before = element("button").to_node()
     after = element("button").on("click", action).to_node()
     assert json.loads(apply(json.dumps(before), diff(json.dumps(before), json.dumps(after)))) == after
+
+
+def test_request_debounce_interval():
+    from spaday import Request
+
+    assert Request("search").to_dict() == {"key": "search"}
+    for delay in [0, 200, 65535]:
+        assert Request("search", debounce_ms=delay).to_dict()["debounce_ms"] == delay
+    for invalid in [-1, 65536, 0.1, True]:
+        with pytest.raises(ValueError, match="debounce_ms"):
+            Request("search", debounce_ms=invalid)

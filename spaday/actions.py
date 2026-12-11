@@ -474,10 +474,13 @@ class Request:
     key: str
     pending: str | None = None
     watch: tuple[str, ...] = ()
+    debounce_ms: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.key, str) or (self.pending is not None and not isinstance(self.pending, str)):
             raise TypeError("request key and pending field must be strings")
+        if self.debounce_ms is not None and (type(self.debounce_ms) is not int or not 0 <= self.debounce_ms <= 65535):
+            raise ValueError("request debounce_ms must be an integer from 0 to 65535")
         if isinstance(self.watch, str) or not isinstance(self.watch, (tuple, list)) or any(not isinstance(field, str) for field in self.watch):
             raise TypeError("request watch must be a sequence of field names")
 
@@ -485,6 +488,8 @@ class Request:
         result: dict[str, Any] = {"key": self.key}
         if self.pending is not None:
             result["pending"] = self.pending
+        if self.debounce_ms is not None:
+            result["debounce_ms"] = self.debounce_ms
         if self.watch:
             result["watch"] = list(self.watch)
         return result

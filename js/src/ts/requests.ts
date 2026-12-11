@@ -5,6 +5,7 @@ export interface RequestOptions {
   key: string;
   pending?: string;
   watch?: string[];
+  debounce_ms?: number;
 }
 
 interface ActiveRequest {
@@ -64,4 +65,23 @@ export function manageRequest(
   previous?.cancel();
   if (!finished && options.pending) store?.set(options.pending, true);
   return { signal: controller.signal, finish };
+}
+
+/** Hold a prepared request until its quiet interval expires or its group is canceled. */
+export function waitForRequest(
+  delay: number,
+  signal: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, delay);
+    signal.addEventListener("abort", abort, { once: true });
+  });
 }

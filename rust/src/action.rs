@@ -32,6 +32,8 @@ pub struct RequestOptions {
     pub pending: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watch: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debounce_ms: Option<u16>,
 }
 
 /// Parse a serialized action (the canonical wire form) into an [`Action`]. Used by the wasm
@@ -613,13 +615,14 @@ mod tests {
     #[test]
     fn managed_request_wire() {
         let wire = json!({"kind": "call", "method": "GET", "url": "/preview", "body": null,
-            "result": "preview", "request": {"key": "preview", "pending": "busy", "watch": ["draft"]}});
+            "result": "preview", "request": {"key": "preview", "pending": "busy", "watch": ["draft"], "debounce_ms": 200}});
         let parsed = parse_action(&wire.to_string()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
         for request in [
             json!({"key": 1}),
             json!({"key": "preview", "watch": "draft"}),
             json!({"key": "preview", "unknown": true}),
+            json!({"key": "preview", "debounce_ms": -1}),
         ] {
             let mut invalid = wire.clone();
             invalid["request"] = request;

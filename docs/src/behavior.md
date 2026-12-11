@@ -587,3 +587,23 @@ checkout with the browser assets built, run both:
 cd js
 pnpm exec playwright test -g 'open Details offline|webawesome_forms paints'
 ```
+
+## Debounce a search request
+
+Bind the search input to a keyed request with a quiet interval in milliseconds:
+
+```python
+from spaday import CallEndpoint, Request, element, event_value, obj
+
+search = element("input", type="search").on(
+    "input",
+    CallEndpoint("POST", "/search", obj({"query": event_value()}),
+                 result="matches", request=Request("search", debounce_ms=200)),
+)
+```
+
+The runtime captures the URL and JSON body on input. Each new input cancels the previous
+timer or in-flight request for that key. Only the latest response updates `matches`.
+Use a distinct key for each independent search in a Store. The pending flag, if configured,
+covers the wait and the request. Removing the control cancels both. Omit `debounce_ms`
+or use zero to start immediately. The accepted interval is 0 to 65,535 milliseconds.

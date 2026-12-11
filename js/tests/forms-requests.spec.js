@@ -504,3 +504,94 @@ test("a request started by completion notification stops the older continuation"
     }),
   ).toEqual({ before: [], after: ["new"] });
 });
+
+test("search debounce snapshots input, supersedes a slow response, and releases timers", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await page.evaluate(async () => {
+    const { mount, Store, unmount } = await import("/dist/esm/index.js");
+    const store = new Store();
+    window.searches = [];
+    window.fetch = (_url, options) =>
+      new Promise((resolve) =>
+        window.searches.push({
+          value: JSON.parse(options.body),
+          reply: () => resolve(new Response(options.body)),
+        }),
+      );
+    for (const id of ["catalog", "people"]) {
+      mount(
+        document.body,
+        {
+          tag: "input",
+          props: { id: { Str: id } },
+          events: {
+            input: {
+              kind: "call",
+              method: "POST",
+              url: "/search",
+              body: { expr: "event" },
+              result: id,
+              request: {
+                key: id,
+                debounce_ms: 200,
+                pending: id + "Busy",
+                watch: ["scope"],
+              },
+            },
+          },
+        },
+        store,
+      );
+    }
+    window.searchStore = store;
+    window.disposeSearch = () => unmount(document.querySelector("#people"));
+  });
+  const input = page.locator("#catalog");
+  await input.fill("abandoned");
+  expect(await page.evaluate(() => searchStore.get("catalogBusy"))).toBe(true);
+  await page.evaluate(() => searchStore.set("scope", "new scope"));
+  expect(await page.evaluate(() => searchStore.get("catalogBusy"))).toBe(false);
+  await page.clock.runFor(200);
+  expect(await page.evaluate(() => searches.length)).toBe(0);
+  await input.fill("s");
+  await page.clock.runFor(100);
+  await input.fill("stock");
+  await page.locator("#people").fill("Ada");
+  await input.evaluate((el) => {
+    el.value = "unsubmitted";
+  });
+  await page.clock.runFor(199);
+  expect(await page.evaluate(() => searches.length)).toBe(0);
+  await page.clock.runFor(1);
+  expect(await page.evaluate(() => searches.map((q) => q.value))).toEqual([
+    "stock",
+    "Ada",
+  ]);
+  await input.fill("stocks");
+  await page.locator("#people").fill("Grace");
+  await page.evaluate(() => disposeSearch());
+  await page.clock.runFor(200);
+  expect(await page.evaluate(() => searches.map((q) => q.value))).toEqual([
+    "stock",
+    "Ada",
+    "stocks",
+  ]);
+  await page.evaluate(() => searches[2].reply());
+  await expect
+    .poll(() => page.evaluate(() => searchStore.get("catalog")?.body))
+    .toBe("stocks");
+  await page.evaluate(() => {
+    searches[0].reply();
+    searches[1].reply();
+  });
+  expect(
+    await page.evaluate(() => [
+      searchStore.get("catalog").body,
+      searchStore.has("people"),
+      searchStore.get("peopleBusy"),
+    ]),
+  ).toEqual(["stocks", false, false]);
+});
