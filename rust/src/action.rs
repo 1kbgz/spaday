@@ -32,6 +32,8 @@ pub struct RequestOptions {
     pub pending: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watch: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debounce_ms: Option<u16>,
 }
 
 /// Parse a serialized action (the canonical wire form) into an [`Action`]. Used by the wasm
@@ -114,6 +116,8 @@ pub enum Expr {
     Scope { name: String, path: String },
     /// Strict equality of two expressions.
     Eq { a: Box<Expr>, b: Box<Expr> },
+    /// Add numeric operands within the JS safe integer range, yielding null for invalid inputs or out-of-range results.
+    Add { a: Box<Expr>, b: Box<Expr> },
     /// True when every expression is truthy.
     All { of: Vec<Expr> },
     /// True when any expression is truthy.
@@ -613,13 +617,14 @@ mod tests {
     #[test]
     fn managed_request_wire() {
         let wire = json!({"kind": "call", "method": "GET", "url": "/preview", "body": null,
-            "result": "preview", "request": {"key": "preview", "pending": "busy", "watch": ["draft"]}});
+            "result": "preview", "request": {"key": "preview", "pending": "busy", "watch": ["draft"], "debounce_ms": 200}});
         let parsed = parse_action(&wire.to_string()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
         for request in [
             json!({"key": 1}),
             json!({"key": "preview", "watch": "draft"}),
             json!({"key": "preview", "unknown": true}),
+            json!({"key": "preview", "debounce_ms": -1}),
         ] {
             let mut invalid = wire.clone();
             invalid["request"] = request;

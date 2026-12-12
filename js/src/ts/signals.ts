@@ -437,6 +437,20 @@ export function evalExpr(expr: unknown, store?: Store, scope?: Scope): unknown {
       return scope?.resolve(e.name as string)?.get(e.path as string);
     case "not":
       return !evalExpr(e.of, store, scope);
+    case "add": {
+      const a = evalExpr(e.a, store, scope);
+      const b = evalExpr(e.b, store, scope);
+      if (
+        typeof a !== "number" ||
+        typeof b !== "number" ||
+        Math.abs(a) > Number.MAX_SAFE_INTEGER ||
+        Math.abs(b) > Number.MAX_SAFE_INTEGER
+      )
+        return null;
+      const sum = a + b;
+      if (sum === 0) return 0;
+      return Math.abs(sum) <= Number.MAX_SAFE_INTEGER ? sum : null;
+    }
     case "eq":
       return Object.is(
         evalExpr(e.a, store, scope),

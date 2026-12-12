@@ -8,7 +8,7 @@
 import { interpret as wasmInterpret } from "../../dist/pkg/spaday";
 import { getHandler } from "./handlers";
 import { hasAttributeValue, whenUsable } from "./pending";
-import { manageRequest, type RequestOptions } from "./requests";
+import { manageRequest, waitForRequest, type RequestOptions } from "./requests";
 import { refreshRoots, setProp } from "./runtime";
 import type { Scope, Store } from "./signals";
 import { assertReady } from "./wasm-ready";
@@ -220,7 +220,8 @@ function host(ctx: ActionContext) {
         : undefined;
       let request: Promise<Response>;
       try {
-        request = fetch(String(url), {
+        const target = String(url);
+        const init: RequestInit = {
           signal: managed?.signal ?? ctx.signal,
           method,
           headers:
@@ -228,7 +229,14 @@ function host(ctx: ActionContext) {
               ? undefined
               : { "content-type": "application/json" },
           body: body === undefined ? undefined : JSON.stringify(body),
-        });
+        };
+        request =
+          options?.debounce_ms && managed
+            ? waitForRequest(options.debounce_ms, managed.signal).then(() => {
+                managed.signal.throwIfAborted();
+                return fetch(target, init);
+              })
+            : fetch(target, init);
       } catch (error) {
         if (!managed) throw error;
         request = Promise.reject(error);

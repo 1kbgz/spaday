@@ -92,7 +92,7 @@ fn validate_condition(expr: &Expr, output: Option<&str>) -> Result<(), String> {
         }
         Expr::Lit { .. } | Expr::Item { .. } | Expr::Scope { .. } => (),
         Expr::Not { of } => validate_condition(of, output)?,
-        Expr::Eq { a, b } => {
+        Expr::Eq { a, b } | Expr::Add { a, b } => {
             validate_condition(a, output)?;
             validate_condition(b, output)?;
         }

@@ -13,6 +13,10 @@ if sys.argv[1:] == ["runtime"]:
     assets = Path(__file__).parent / "fixtures" / "runtime_package"
     package = ComponentPackage("uses-runtime", assets, (("js", "index.js"),), requires={"@1kbgz/spaday": f"^{__version__}"})
     widget = Widget(element("button").on("click", NamedJs("probe")), packages=[package])
+elif sys.argv[1:] == ["record-picker"]:
+    from spaday.examples.record_picker.picker import package, page
+
+    widget = Widget(page(), packages=[package], state={"selected": ""})
 else:
     widget = Widget(
         element("div", element("wa-input", id="name").bind("value", "name", mode="two-way"), element("wa-button", "Save")),

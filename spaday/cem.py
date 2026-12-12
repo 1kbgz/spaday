@@ -53,6 +53,22 @@ def classes(manifest_path: str, name: str | None = None) -> dict[str, type[Compo
     return built[name]
 
 
+def _event_names(schema: dict) -> dict[str, str]:
+    """Expose unambiguous public Python identifiers, retaining the original DOM spelling."""
+    names: dict[str, list[str]] = {}
+    for event in sorted(set(schema.get("events", ()))):
+        alias = event.replace("-", "_")
+        if (
+            alias.isascii()
+            and alias.isidentifier()
+            and not alias.startswith("_")
+            and not keyword.iskeyword(alias)
+            and not hasattr(Component.Events, alias)
+        ):
+            names.setdefault(alias, []).append(event)
+    return {alias: events[0] for alias, events in names.items() if len(events) == 1}
+
+
 def _make_class(schema: dict) -> type[Component]:
     name, tag = schema["class_name"], schema["tag_name"]
     attr_of: dict[str, str] = {}  # keyword-safe param name -> wire attribute name
@@ -72,23 +88,24 @@ def _make_class(schema: dict) -> type[Component]:
         {
             "tag": tag,
             "schema": ComponentSchema.from_cem(schema),
+            "Events": type("Events", (Component.Events,), _event_names(schema)),
             "__doc__": schema.get("summary"),
             "__init__": __init__,
         },
     )
 
 
-def generate(manifest_path: str, out_path: str | None = None, *, source: str | None = None) -> str:
+def generate(manifest_path: str, out_path: str | None = None, *, source: str | None = None, event_names: bool = False) -> str:
     """Render a manifest's components into a Python module; write it to ``out_path`` if given."""
-    code = render(schemas(manifest_path), source=source or Path(manifest_path).name)
+    code = render(schemas(manifest_path), source=source or Path(manifest_path).name, event_names=event_names)
     if out_path is not None:
         Path(out_path).write_text(code, encoding="utf-8")
     return code
 
 
-def render(component_schemas: list[dict], *, source: str = "a manifest") -> str:
+def render(component_schemas: list[dict], *, source: str = "a manifest", event_names: bool = False) -> str:
     """Render parsed component schemas into a Python module (returned as a string)."""
-    bodies = [_render_class(s) for s in component_schemas]
+    bodies = [_render_class(s, event_names) for s in component_schemas]
     used = set().union(*(b.imports for b in bodies)) if bodies else set()
     typing_imports = [n for n in ("Any", "Literal") if n in used]
 
@@ -119,7 +136,7 @@ class _ClassBody:
         self.imports = imports
 
 
-def _render_class(schema: dict) -> _ClassBody:
+def _render_class(schema: dict, event_names: bool) -> _ClassBody:
     name = schema["class_name"]
     imports: set = {"Any"}  # **props: Any is always present
     params = ["self", "*children: Child", "key: str | None = None"]
@@ -145,6 +162,10 @@ def _render_class(schema: dict) -> _ClassBody:
     head.append(f"    tag = {json.dumps(schema['tag_name'])}")
     head.append(f"    schema = {ComponentSchema.from_cem(schema)!r}")
     head.append("")
+    if event_names and (events := _event_names(schema)):
+        head.append("    class Events(Component.Events):")
+        head.extend(f"        {alias} = {event!r}" for alias, event in events.items())
+        head.append("")
     params.append("**props: Any")
     sig = ",\n        ".join(params)
     body = [f"    def __init__(\n        {sig},\n    ) -> None:"]
@@ -202,8 +223,9 @@ def _main() -> None:
     ap.add_argument("manifest", help="path to a custom-elements.json")
     ap.add_argument("-o", "--out", help="write the generated module here (default: stdout)")
     ap.add_argument("--source", help="label recorded in the generated header")
+    ap.add_argument("--event-names", action="store_true", help="generate completion for custom DOM event names")
     args = ap.parse_args()
-    code = generate(args.manifest, args.out, source=args.source)
+    code = generate(args.manifest, args.out, source=args.source, event_names=args.event_names)
     if not args.out:
         print(code)
 

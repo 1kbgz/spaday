@@ -302,3 +302,33 @@ def test_text_and_element_authoring():
     button = node["slots"]["default"][0]
     assert button["tag"] == "wa-button"
     assert button["props"]["textContent"] == {"Str": "Go"}  # .text() sets the label
+
+
+def test_generated_and_runtime_event_names_keep_wire_spelling(tmp_path):
+    from spaday import Emit
+    from spaday.cem import classes, generate
+
+    events = ["record-selected", "click", "a-b", "a_b", "123", "__dict__", "class", "scope:event"]
+    manifest = tmp_path / "custom-elements.json"
+    declaration = {
+        "kind": "class",
+        "tagName": "record-picker",
+        "name": "RecordPicker",
+        "customElement": True,
+        "events": [{"name": e} for e in events],
+    }
+    manifest.write_text(json.dumps({"modules": [{"kind": "javascript-module", "declarations": [declaration]}]}))
+    module = {}
+    assert "class Events(" not in generate(str(manifest))
+    exec(generate(str(manifest), event_names=True), module)
+    for picker in [module["RecordPicker"], classes(str(manifest), "RecordPicker")]:
+        assert picker.Events.click == "click"
+        selected = getattr(picker.Events, "record_selected")
+        assert selected == "record-selected"
+        assert not hasattr(picker.Events, "a_b")
+        assert picker.schema is not None
+        assert set(picker.schema.events) == set(events)
+        assert set(picker().on(selected, Emit("save")).on("scope:event", Emit("save")).to_node()["events"]) == {
+            "record-selected",
+            "scope:event",
+        }

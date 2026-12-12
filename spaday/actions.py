@@ -199,17 +199,22 @@ def scope(reference: str) -> Expr:
     return _Scope(name, path)
 
 
-class _Eq(Expr):
-    def __init__(self, a: Any, b: Any) -> None:
-        self.a, self.b = a, b
+class _Binary(Expr):
+    def __init__(self, kind: str, a: Any, b: Any) -> None:
+        self.kind, self.a, self.b = kind, a, b
 
     def to_dict(self) -> dict[str, Any]:
-        return {"expr": "eq", "a": _expr(self.a).to_dict(), "b": _expr(self.b).to_dict()}
+        return {"expr": self.kind, "a": _expr(self.a).to_dict(), "b": _expr(self.b).to_dict()}
 
 
 def eq(a: Any, b: Any) -> Expr:
     """True when two expressions are equal, e.g. ``eq(field("mode"), "advanced")``."""
-    return _Eq(a, b)
+    return _Binary("eq", a, b)
+
+
+def add(a: Any, b: Any) -> Expr:
+    """Add two browser numbers. Nonnumeric values or operands/results outside ±(2**53 - 1) produce null."""
+    return _Binary("add", a, b)
 
 
 class _All(Expr):
@@ -474,10 +479,13 @@ class Request:
     key: str
     pending: str | None = None
     watch: tuple[str, ...] = ()
+    debounce_ms: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.key, str) or (self.pending is not None and not isinstance(self.pending, str)):
             raise TypeError("request key and pending field must be strings")
+        if self.debounce_ms is not None and (type(self.debounce_ms) is not int or not 0 <= self.debounce_ms <= 65535):
+            raise ValueError("request debounce_ms must be an integer from 0 to 65535")
         if isinstance(self.watch, str) or not isinstance(self.watch, (tuple, list)) or any(not isinstance(field, str) for field in self.watch):
             raise TypeError("request watch must be a sequence of field names")
 
@@ -485,6 +493,8 @@ class Request:
         result: dict[str, Any] = {"key": self.key}
         if self.pending is not None:
             result["pending"] = self.pending
+        if self.debounce_ms is not None:
+            result["debounce_ms"] = self.debounce_ms
         if self.watch:
             result["watch"] = list(self.watch)
         return result

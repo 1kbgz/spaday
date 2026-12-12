@@ -61,3 +61,33 @@ The parse that produces the Python classes ({py:func}`spaday.parse_cem`, in the 
 the JavaScript runtime's registry — how each prop is set, which events to bind, the slot names. So a
 single manifest yields both the typed Python authoring API and the browser binding, with no chance of
 the two disagreeing.
+
+## Discover events and use a component on a page or in a notebook
+
+Type `Component.Events.` in an editor for common DOM events such as `click`. A class
+generated with `spaday-cem --event-names` also exposes its manifest's events. For example,
+`RecordPicker.Events.record_selected` is the string `"record-selected"`. Classes
+built with `classes()` expose the same names at runtime. Generate a module when
+you want static editor completion. Wire names that collide after replacing hyphens
+with underscores or cannot form public Python identifiers remain available as strings.
+Inspect `RecordPicker.schema.events` for the complete manifest list.
+An event name alone does not describe its payload. The element in this example
+sends a record ID in `detail.id`.
+
+The [record picker](../../spaday/examples/record_picker/picker.py) uses one package descriptor for
+its JavaScript and CSS. To regenerate the included class in `spaday/examples/record_picker`, run
+`spaday-cem custom-elements.json --event-names -o record_components.py`. Opt-in event names
+require a Spaday runtime that provides `Component.Events`. The default generator output is unchanged.
+
+```python
+from spaday.examples.record_picker.picker import package, page
+from spaday.backends.starlette import serve
+from spaday import Widget
+
+app = serve(page, packages=[package], store={"selected": ""})
+widget = Widget(page(), packages=[package], state={"selected": ""})
+```
+
+Serve `app` with Uvicorn or display `widget` in a cell. The page serves the assets over HTTP.
+The notebook loads the selected package through widget comms. Clicking **Choose record**
+sets the output to `ops` in either host. Existing bindings can pass any DOM event string to `.on`.

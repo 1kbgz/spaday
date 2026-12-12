@@ -60,46 +60,57 @@ test("loads WebAwesome from Python comm buffers once for five offline widgets", 
   }
 });
 
-test("a package imports the runtime a Python widget describes", async ({
-  page,
-}) => {
-  const kernel = await widgetKernel(
-    "../spaday/tests/widget_packages_bridge.py",
-    ["runtime"],
-  );
-  try {
-    const { result } = await kernel.call({ op: "describe" });
-    await page.exposeFunction("kernelMessage", (content) =>
-      kernel.call({ op: "receive", content }),
+for (const [fixture, title] of [
+  ["runtime", "a package imports the runtime a Python widget describes"],
+  [
+    "record-picker",
+    "a widget loads the record picker stylesheet and handles its custom event",
+  ],
+])
+  test(title, async ({ page }) => {
+    const kernel = await widgetKernel(
+      "../spaday/tests/widget_packages_bridge.py",
+      [fixture],
     );
-    await page.goto("/tests/widget.html");
-    await page.waitForFunction(() => window.__widget);
-    await page.context().setOffline(true);
-    await page.evaluate(async (description) => {
-      const { widget, fakeModel } = window.__widget;
-      const model = fakeModel(description);
-      model.send = async (content) => {
-        const response = await window.kernelMessage(content);
-        for (const { content: reply, buffers } of response.messages)
-          model._emit(
-            "msg:custom",
-            reply,
-            buffers.map((b) =>
-              Uint8Array.from(atob(b), (c) => c.charCodeAt(0)),
-            ),
-          );
-      };
-      const el = document.createElement("div");
-      document.body.append(el);
-      await widget.render({ model, el });
-    }, result);
-    await page.locator("button").click();
-    await expect(page.locator("button")).toHaveText("handled");
-  } finally {
-    await kernel.call({ op: "close" });
-    kernel.close();
-  }
-});
+    try {
+      const { result } = await kernel.call({ op: "describe" });
+      await page.exposeFunction("kernelMessage", (content) =>
+        kernel.call({ op: "receive", content }),
+      );
+      await page.goto("/tests/widget.html");
+      await page.waitForFunction(() => window.__widget);
+      await page.context().setOffline(true);
+      await page.evaluate(async (description) => {
+        const { widget, fakeModel } = window.__widget;
+        const model = fakeModel(description);
+        model.send = async (content) => {
+          const response = await window.kernelMessage(content);
+          for (const { content: reply, buffers } of response.messages)
+            model._emit(
+              "msg:custom",
+              reply,
+              buffers.map((b) =>
+                Uint8Array.from(atob(b), (c) => c.charCodeAt(0)),
+              ),
+            );
+        };
+        const el = document.createElement("div");
+        document.body.append(el);
+        await widget.render({ model, el });
+      }, result);
+      await page.locator("button").click();
+      if (fixture === "record-picker") {
+        await expect(page.locator("button")).toHaveCSS(
+          "border-left-color",
+          "rgb(102, 51, 153)",
+        );
+        await expect(page.locator("output")).toHaveText("ops");
+      } else await expect(page.locator("button")).toHaveText("handled");
+    } finally {
+      await kernel.call({ op: "close" });
+      kernel.close();
+    }
+  });
 
 test("loads cyclic modules, computed imports, and relative stylesheet assets offline", async ({
   page,

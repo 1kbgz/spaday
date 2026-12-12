@@ -17,6 +17,8 @@ const EXAMPLES = [
   { name: "data_dashboard", selector: "spa-app" },
   { name: "devices", selector: "article" },
   { name: "embed", path: "/spaday/", selector: "spa-app" },
+  { name: "export_jobs", selector: "h1" },
+  { name: "file_upload", selector: "input[type=file]" },
   { name: "form", selector: "wa-input" },
   { name: "fragment", selector: "#spaday-root wa-button" },
   { name: "gateway", selector: "perspective-panel" },
@@ -185,6 +187,129 @@ test.describe("example visual smoke tests", () => {
           });
           expect(colors.color).toBe("rgb(226, 232, 240)");
           expect(colors.background).toBe("rgb(15, 23, 42)");
+        }
+
+        if (example.name === "export_jobs") {
+          const first = page;
+          const second = await page.context().newPage();
+          try {
+            await second.goto(server.origin);
+            const start = async (tab, label) => {
+              const accepted = tab.waitForResponse(
+                (r) => r.url() === server.origin + "/exports",
+              );
+              await tab
+                .getByRole("button", { name: label, exact: true })
+                .click();
+              const response = await accepted;
+              expect(response.status()).toBe(202);
+              const { id } = await response.json();
+              await expect(tab).toHaveURL(server.origin + "/?job=" + id);
+            };
+            const status = (tab) => tab.locator("section:visible output");
+            await start(first, "Export sample");
+            await expect(status(first)).toHaveText("running");
+            await start(second, "Export sample");
+            await expect(status(second)).toHaveText("queued");
+            const advance = () =>
+              first.request.post(server.origin + "/test/advance");
+            await advance();
+            await expect(first.locator("section:visible")).toContainText(
+              "Rows exported: 1",
+            );
+            await first.getByRole("button", { name: "Cancel export" }).click();
+            await expect(status(first)).toHaveText("cancelled");
+            await second.reload();
+            for (let i = 0; i < 3; i++) await advance();
+            await expect(status(second)).toHaveText("succeeded");
+            await expect(second.locator("section:visible pre")).toContainText(
+              "clips,9",
+            );
+            await start(first, "Export incomplete sample");
+            await advance();
+            await advance();
+            await expect(status(first)).toHaveText("failed");
+            await expect(first.locator("section:visible pre")).toHaveText(
+              "Missing quantity for pads.",
+            );
+            await expect(status(second)).toHaveText("succeeded");
+            await start(first, "Export sample");
+            await first.request.post(
+              server.origin + "/test/advance?batch=fail",
+            );
+            await expect(status(first)).toHaveText("failed");
+            await expect(first.locator("section:visible pre")).toHaveText(
+              "Could not read the export data.",
+            );
+            await expect(
+              first.getByRole("button", { name: "Cancel export" }),
+            ).toBeDisabled();
+            await second.goto(server.origin + "/?job=expired");
+            await expect(
+              second.getByText("Export unavailable. It may have expired."),
+            ).toBeVisible();
+          } finally {
+            await second.close();
+          }
+        }
+
+        if (example.name === "file_upload") {
+          for (const [bytes, status, message] of [
+            [
+              Buffer.from([0xff]),
+              422,
+              "File must contain UTF-8 text. Choose another file.",
+            ],
+            [
+              Buffer.alloc(65537),
+              413,
+              "File exceeds 64 KiB. Choose a smaller file.",
+            ],
+            [Buffer.from("one\ntwo"), 200, "Imported 2 lines."],
+          ]) {
+            await page.getByLabel("Text file").setInputFiles({
+              name: "sample.txt",
+              mimeType: "text/plain",
+              buffer: bytes,
+            });
+            const result = page.waitForResponse(
+              (res) =>
+                res.url() === server.origin + "/import" &&
+                res.request().method() === "POST",
+            );
+            await page.getByRole("button", { name: "Import" }).click();
+            expect((await result).status()).toBe(status);
+            await expect(page.getByRole("status")).toHaveText(message);
+          }
+        }
+
+        if (example.name === "webawesome_forms") {
+          const name = page.getByRole("textbox", { name: "Display name" });
+          const submitted = [];
+          page.on("request", (request) => {
+            if (
+              request.method() === "POST" &&
+              request.url() === server.origin + "/api/settings"
+            )
+              submitted.push(request.postDataJSON());
+          });
+          await page.context().setOffline(true);
+          await name.fill("Temporary");
+          await page.getByRole("button", { name: "Reset" }).click();
+          await expect(name).toHaveValue("Ada Lovelace");
+          await name.fill("Grace");
+          expect(submitted).toEqual([]);
+          await page.context().setOffline(false);
+          await page.getByRole("button", { name: "Save settings" }).click();
+          await expect(page.getByText("Settings saved.")).toBeVisible();
+          expect(submitted).toEqual([
+            {
+              name: "Grace",
+              email: "ada@example.com",
+              role: "engineer",
+              accent: "#2563eb",
+            },
+          ]);
         }
 
         if (example.name === "windowed_collection") {

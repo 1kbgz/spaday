@@ -37,7 +37,7 @@ dependencies = ["pydantic>=2", "typing-extensions>=4"]
 widget = ["anywidget", "transports>=0.12.3,<0.13"]
 webawesome = ["spaday-webawesome>=0.1.0"]
 lightweight-charts = ["spaday-lightweight-charts>=0.1.0"]
-examples = ["transports>=0.12.3,<0.13", "starlette", "uvicorn", "websockets", "spaday-webawesome>=0.1.0", "spaday-lightweight-charts>=0.1.0"]
+examples = ["python-multipart", "transports>=0.12.3,<0.13", "starlette", "uvicorn", "websockets", "spaday-webawesome>=0.1.0", "spaday-lightweight-charts>=0.1.0"]
 cluster = ["transports>=0.12.3,<0.13", "starlette", "uvicorn", "websockets", "pyzmq"]  # the multi-worker example (needs a transports with the clustering API)
 perspective = ["transports>=0.12.3,<0.13", "starlette", "uvicorn", "websockets", "perspective-python", "spaday-perspective>=0.1.0", "superstore>=0.3.1"]  # external panel + Mode B server; superstore generates the orders + chart series
 aiohttp = ["aiohttp"]  # the aiohttp backend (spaday.backends.aiohttp)
@@ -63,6 +63,7 @@ develop = [
     "perspective-python",  # gateway + omnibus browser example tests
     "playwright",  # browser-backed Each performance benchmarks
     "pyzmq",  # clustered chart browser example test
+    "python-multipart",  # multipart form example
     "pytest",
     "pytest-benchmark",
     "pytest-cov",

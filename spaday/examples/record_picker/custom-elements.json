@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "1.0.0",
+  "modules": [
+    {
+      "kind": "javascript-module",
+      "path": "picker.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "RecordPicker",
+          "customElement": true,
+          "tagName": "record-picker",
+          "events": [
+            {
+              "name": "record-selected"
+            }
+          ],
+          "attributes": [
+            {
+              "name": "record-id",
+              "type": {
+                "text": "string"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

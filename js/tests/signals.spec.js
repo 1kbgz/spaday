@@ -892,3 +892,105 @@ test("an arr expr composes a list from sub-expressions reactively", async ({
   expect(result.initial).toEqual(["a/b", "pinned"]);
   expect(result.after).toEqual(["c/d", "pinned"]);
 });
+
+test("numeric addition agrees in action and computed bindings", async ({
+  page,
+}) => {
+  await page.goto("/tests/runtime.html");
+  await page.waitForFunction(() => window.__spaday);
+  const results = await page.evaluate(async () => {
+    const { mount, Store } = window.__spaday;
+    const store = new Store({ picked: 2, remaining: 3 });
+    const field = (name) => ({ expr: "field", name });
+    const sum = { expr: "add", a: field("picked"), b: field("remaining") };
+    const bind = (name, expr) => ({
+      kind: "set-field",
+      field: name,
+      value: expr,
+    });
+    const button = mount(
+      document.body,
+      {
+        tag: "button",
+        events: {
+          click: bind("picked", {
+            expr: "add",
+            a: field("picked"),
+            b: { expr: "lit", value: 1 },
+          }),
+        },
+      },
+      store,
+    );
+    const probe = mount(
+      document.body,
+      { tag: "button", events: { click: bind("actionValue", sum) } },
+      store,
+    );
+    const result = mount(
+      document.body,
+      {
+        tag: "output",
+        bindings: { textContent: { compute: sum, mode: "one-way" } },
+      },
+      store,
+    );
+    button.click();
+    const after = result.textContent;
+    const { evalExpr } = await import("/dist/esm/index.js");
+    const cases = [];
+    for (const [a, b] of [
+      [2, -1],
+      [1.5, 0.25],
+      ["2", 1],
+      [true, 1],
+      [undefined, 1],
+      [null, 1],
+      [1e308, 1e308],
+    ]) {
+      store.set("picked", a);
+      store.set("remaining", b);
+      probe.click();
+      cases.push([store.get("actionValue"), evalExpr(sum, store)]);
+    }
+    const bounds = [];
+    for (const [a, b] of [
+      [-0, -0],
+      [Number.MAX_SAFE_INTEGER, 0],
+      [Number.MAX_SAFE_INTEGER, 1],
+      [-(2 ** 53), 1],
+      [2 ** 53, 0],
+    ]) {
+      const literal = {
+        expr: "add",
+        a: { expr: "lit", value: a },
+        b: { expr: "lit", value: b },
+      };
+      const literalButton = mount(
+        document.body,
+        { tag: "button", events: { click: bind("literal", literal) } },
+        store,
+      );
+      literalButton.click();
+      store.set("picked", a);
+      store.set("remaining", b);
+      probe.click();
+      bounds.push([
+        store.get("literal"),
+        evalExpr(literal, store),
+        store.get("actionValue"),
+        evalExpr(sum, store),
+      ]);
+    }
+    return { after, cases, bounds };
+  });
+  expect(results.bounds).toEqual(
+    [0, Number.MAX_SAFE_INTEGER, null, null, null].map((value) =>
+      Array(4).fill(value),
+    ),
+  );
+  expect(results.after).toBe("6");
+  expect(results.cases).toEqual(
+    [1, 1.75, null, null, null, null, null].map((value) => [value, value]),
+  );
+});

@@ -358,8 +358,8 @@ fn eval<'a>(
 
 async fn eval_inner(expr: &spaday::Expr, host: &Host) -> Result<JsValue, ()> {
     use spaday::Expr::{
-        All, Any, Arr, Call, Concat, Cond, Eq, Event, EventClosest, EventProp, Field, Item, Lit,
-        Not, Obj, Prop, Scope,
+        Add, All, Any, Arr, Call, Concat, Cond, Eq, Event, EventClosest, EventProp, Field, Item,
+        Lit, Not, Obj, Prop, Scope,
     };
     Ok(match expr {
         // json_compatible: JSON objects become plain JS objects (not Maps), so they round-trip through
@@ -429,6 +429,16 @@ async fn eval_inner(expr: &spaday::Expr, host: &Host) -> Result<JsValue, ()> {
             &eval(a, host).await?,
             &eval(b, host).await?,
         )),
+        Add { a, b } => {
+            let in_range = |n: &f64| n.abs() <= js_sys::Number::MAX_SAFE_INTEGER;
+            let left = eval(a, host).await?.as_f64().filter(in_range);
+            let right = eval(b, host).await?.as_f64().filter(in_range);
+            match left.zip(right).map(|(a, b)| a + b) {
+                Some(sum) if sum == 0.0 => JsValue::from_f64(0.0),
+                Some(sum) if in_range(&sum) => JsValue::from_f64(sum),
+                _ => JsValue::NULL,
+            }
+        }
         All { of } => {
             for value in of {
                 if !truthy(&eval(value, host).await?) {
