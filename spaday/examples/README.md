@@ -44,26 +44,38 @@ the terminal. Use two tabs to compare **Browser Python** (`/`) and **Server Pyth
 
 ```python
 mount("button", "Decrement").on("click", counter.decrement)
-mount("form", ...).on("submit", counter.save, run="server")
+mount("input", name="reserved").on("input", preview, run="browser").on("change", counter.reserve)
+mount("form", ...).on("submit", counter.save, run="server", prevent_default=True)
 ```
 
-The mount sets the default. `run=` overrides it for one event. The shared
-[`Counter.decrement`](./python_handlers/shared.py) runs in either place. **Choose record**
-always runs in the browser, where Python reads `event.detail.id` and focuses the input.
-**Save** sends only the label to the server, which saves the current count for that tenant.
-Submit a blank label to see the validation error, then enter a label and try again.
+The mount sets the default. `run=` overrides it for one event. **Choose record** reads
+`event.detail.id` and focuses the label input in the browser. Type in **Reserved** to
+run an async Python preview. The bridge captures the value before the first await.
+Changing focus commits the reservation. Submitting the form cancels native navigation
+immediately and sends the label and counter revision to the server.
 
-Open the South editor or North viewer link in a separate browser profile to see isolation
-and read-only access. The links are temporary demo credentials. Tabs in a profile share a
-session cookie. Restarting the server clears all counters and snapshots.
+Each counter starts with three units. Reserve two, then click **Decrement** in both
+tabs. Only one decrement can take the last unit. The browser page runs the
+[shared method](./python_handlers/shared.py) immediately. The host runs the same
+method against its current state and enforces the limit for both pages. Only the
+host publishes changes to the shared transports model.
 
-This pilot uses an [example-local adapter](./python_handlers/bindings.py) and a
-[JavaScript bridge](./python_handlers/bridge.js). It leaves Spaday's public `.on()` API
-unchanged. Both pages load PyScript from the network because both include the picker.
-After startup the **Offline comparison** controls work without a connection.
+Try reserving four units. A rejection restores the latest confirmed reservation, count,
+remaining units and availability together. It cancels later edits and saves queued
+for that counter. The other counter and unsaved labels keep their values. **Save** waits
+for earlier edits and reports a conflict if another tab changed the preview.
 
-The browser test requires access to the PyScript CDN. From `js/`, run
-`SPADAY_PYSCRIPT=1 pnpm exec playwright test tests/python-handlers.spec.js`.
+The login links are temporary demo credentials. Logging in again ends the previous
+session in that browser profile. Use separate profiles for the North viewer and South
+editor. Sessions last one hour. Restarting the server clears all counters and snapshots.
+
+The [adapter](./python_handlers/bindings.py) and [bridge](./python_handlers/bridge.js)
+belong to this example. Spaday's public `.on()` API is unchanged. Both pages load PyScript
+from the network. After startup the **Offline comparison** controls work without a
+connection. Shared commands require the host and never retry automatically.
+
+From `js/`, run `pnpm exec playwright test tests/python-handlers.spec.js` for the
+server and lifecycle tests. Set `SPADAY_PYSCRIPT=1` to include the live PyScript cases.
 
 ## Omnibus: the complete application
 
