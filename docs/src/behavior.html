@@ -225,6 +225,15 @@
   <li class="fd-toc-item" data-depth="1">
     <a href="#copy-a-saved-link-in-the-same-action-sequence">Copy a saved link in the same action sequence</a>
   </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#test-a-local-interaction-and-a-server-request">Test a local interaction and a server request</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#debounce-a-search-request">Debounce a search request</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#change-a-quantity-and-compute-a-total">Change a quantity and compute a total</a>
+  </li>
 </ul>
 </div>
   </div>
@@ -718,6 +727,74 @@ sets <code class="docutils literal notranslate"><span class="pre">{ok:</span> <s
 write after an asynchronous save because the original user activation has expired. In that case,
 show a separate copy button using the saved URL; the action does not bypass browser restrictions.</p>
 </section>
+<section id="test-a-local-interaction-and-a-server-request">
+<h2>Test a local interaction and a server request<a class="headerlink" href="#test-a-local-interaction-and-a-server-request" title="Link to this heading">¶</a></h2>
+<p>Serve the app and use a browser context per test. Load the page online so the browser has its
+component assets. Open Contact in the tabbed form, take the context offline, then click Details.
+The Name field should become visible. Edit it, restore connectivity and click Save.</p>
+<p>Observe real requests with Playwright’s <code class="docutils literal notranslate"><span class="pre">page.on(&quot;request&quot;,</span> <span class="pre">...)</span></code>. Filter by the endpoint and
+method, record the parsed bodies, and assert that the list stays empty during the offline edit.
+After Save, wait for its response and the application’s saved indicator. Assert the list contains
+exactly the submitted draft. Counting requests also catches a second listener submitting the form.</p>
+<div class="highlight-javascript notranslate"><div class="highlight"><pre><span></span><span class="kd">const</span><span class="w"> </span><span class="nx">saves</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[];</span>
+<span class="nx">page</span><span class="p">.</span><span class="nx">on</span><span class="p">(</span><span class="s2">"request"</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="nx">req</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">req</span><span class="p">.</span><span class="nx">method</span><span class="p">()</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s2">"POST"</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">URL</span><span class="p">(</span><span class="nx">req</span><span class="p">.</span><span class="nx">url</span><span class="p">()).</span><span class="nx">pathname</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s2">"/save"</span><span class="p">)</span>
+<span class="w">    </span><span class="nx">saves</span><span class="p">.</span><span class="nx">push</span><span class="p">(</span><span class="nx">req</span><span class="p">.</span><span class="nx">postDataJSON</span><span class="p">());</span>
+<span class="p">});</span>
+<span class="k">await</span><span class="w"> </span><span class="nx">context</span><span class="p">.</span><span class="nx">setOffline</span><span class="p">(</span><span class="kc">true</span><span class="p">);</span>
+<span class="k">await</span><span class="w"> </span><span class="nx">page</span><span class="p">.</span><span class="nx">locator</span><span class="p">(</span><span class="s1">'wa-tab[panel="details"]'</span><span class="p">).</span><span class="nx">click</span><span class="p">();</span>
+<span class="k">await</span><span class="w"> </span><span class="nx">page</span><span class="p">.</span><span class="nx">getByLabel</span><span class="p">(</span><span class="s2">"Name"</span><span class="p">).</span><span class="nx">fill</span><span class="p">(</span><span class="s2">"Grace"</span><span class="p">);</span>
+<span class="nx">expect</span><span class="p">(</span><span class="nx">saves</span><span class="p">).</span><span class="nx">toEqual</span><span class="p">([]);</span>
+<span class="k">await</span><span class="w"> </span><span class="nx">context</span><span class="p">.</span><span class="nx">setOffline</span><span class="p">(</span><span class="kc">false</span><span class="p">);</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">saved</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">page</span><span class="p">.</span><span class="nx">waitForResponse</span><span class="p">((</span><span class="nx">res</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">URL</span><span class="p">(</span><span class="nx">res</span><span class="p">.</span><span class="nx">url</span><span class="p">()).</span><span class="nx">pathname</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s2">"/save"</span><span class="p">);</span>
+<span class="k">await</span><span class="w"> </span><span class="nx">page</span><span class="p">.</span><span class="nx">getByRole</span><span class="p">(</span><span class="s2">"button"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">name</span><span class="o">:</span><span class="w"> </span><span class="s2">"Save"</span><span class="p">,</span><span class="w"> </span><span class="nx">exact</span><span class="o">:</span><span class="w"> </span><span class="kc">true</span><span class="w"> </span><span class="p">}).</span><span class="nx">click</span><span class="p">();</span>
+<span class="nx">expect</span><span class="p">((</span><span class="k">await</span><span class="w"> </span><span class="nx">saved</span><span class="p">).</span><span class="nx">ok</span><span class="p">()).</span><span class="nx">toBe</span><span class="p">(</span><span class="kc">true</span><span class="p">);</span>
+<span class="nx">expect</span><span class="p">(</span><span class="nx">saves</span><span class="p">).</span><span class="nx">toEqual</span><span class="p">([{</span><span class="w"> </span><span class="nx">name</span><span class="o">:</span><span class="w"> </span><span class="s2">"Grace"</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="o">:</span><span class="w"> </span><span class="s2">"ada@example.test"</span><span class="w"> </span><span class="p">}]);</span>
+</pre></div>
+</div>
+<p>The <a class="reference download internal" download="" href="../../_downloads/635a94fcf4397a33b4b0e1be2fac0c95/tabbed-form.spec.js"><span class="xref download myst">tabbed form test</span></a> starts its Starlette app on a free
+port and exercises that sequence. The <a class="reference download internal" download="" href="../../_downloads/9cbe1c79fd4327c67c4290adba337a9c/examples-visual.spec.js"><span class="xref download myst">settings form test</span></a>
+uses the same pattern with a local Reset action and a different save endpoint. From a development
+checkout with the browser assets built, run both:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>js
+pnpm<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>playwright<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-g<span class="w"> </span><span class="s1">'open Details offline|webawesome_forms paints'</span>
+</pre></div>
+</div>
+</section>
+<section id="debounce-a-search-request">
+<h2>Debounce a search request<a class="headerlink" href="#debounce-a-search-request" title="Link to this heading">¶</a></h2>
+<p>Bind the search input to a keyed request with a quiet interval in milliseconds:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">spaday</span><span class="w"> </span><span class="kn">import</span> <span class="n">CallEndpoint</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">event_value</span><span class="p">,</span> <span class="n">obj</span>
+
+<span class="n">search</span> <span class="o">=</span> <span class="n">element</span><span class="p">(</span><span class="s2">"input"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="s2">"search"</span><span class="p">)</span><span class="o">.</span><span class="n">on</span><span class="p">(</span>
+    <span class="s2">"input"</span><span class="p">,</span>
+    <span class="n">CallEndpoint</span><span class="p">(</span><span class="s2">"POST"</span><span class="p">,</span> <span class="s2">"/search"</span><span class="p">,</span> <span class="n">obj</span><span class="p">({</span><span class="s2">"query"</span><span class="p">:</span> <span class="n">event_value</span><span class="p">()}),</span>
+                 <span class="n">result</span><span class="o">=</span><span class="s2">"matches"</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">Request</span><span class="p">(</span><span class="s2">"search"</span><span class="p">,</span> <span class="n">debounce_ms</span><span class="o">=</span><span class="mi">200</span><span class="p">)),</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>The runtime captures the URL and JSON body on input. Each new input cancels the previous
+timer or in-flight request for that key. Only the latest response updates <code class="docutils literal notranslate"><span class="pre">matches</span></code>.
+Use a distinct key for each independent search in a Store. The pending flag, if configured,
+covers the wait and the request. Removing the control cancels both. Omit <code class="docutils literal notranslate"><span class="pre">debounce_ms</span></code>
+or use zero to start immediately. The accepted interval is 0 to 65,535 milliseconds.</p>
+</section>
+<section id="change-a-quantity-and-compute-a-total">
+<h2>Change a quantity and compute a total<a class="headerlink" href="#change-a-quantity-and-compute-a-total" title="Link to this heading">¶</a></h2>
+<p>A quantity stepper and a total across two locations both use numeric addition. Seed a Store
+with <code class="docutils literal notranslate"><span class="pre">{&quot;picked&quot;:</span> <span class="pre">2,</span> <span class="pre">&quot;remaining&quot;:</span> <span class="pre">3}</span></code> and mount these elements in the same tree:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">spaday</span><span class="w"> </span><span class="kn">import</span> <span class="n">SetField</span><span class="p">,</span> <span class="n">add</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">field</span>
+
+<span class="n">pick_one</span> <span class="o">=</span> <span class="n">element</span><span class="p">(</span><span class="s2">"button"</span><span class="p">,</span> <span class="s2">"Pick one"</span><span class="p">)</span><span class="o">.</span><span class="n">on</span><span class="p">(</span><span class="s2">"click"</span><span class="p">,</span> <span class="n">SetField</span><span class="p">(</span><span class="s2">"picked"</span><span class="p">,</span> <span class="n">add</span><span class="p">(</span><span class="n">field</span><span class="p">(</span><span class="s2">"picked"</span><span class="p">),</span> <span class="mi">1</span><span class="p">)))</span>
+<span class="n">total</span> <span class="o">=</span> <span class="n">element</span><span class="p">(</span><span class="s2">"output"</span><span class="p">)</span><span class="o">.</span><span class="n">compute</span><span class="p">(</span><span class="s2">"textContent"</span><span class="p">,</span> <span class="n">add</span><span class="p">(</span><span class="n">field</span><span class="p">(</span><span class="s2">"picked"</span><span class="p">),</span> <span class="n">field</span><span class="p">(</span><span class="s2">"remaining"</span><span class="p">)))</span>
+</pre></div>
+</div>
+<p>The first click changes the picked count to 3 and the total to 6. Use a negative operand
+for a decrement. Both operands must be numbers. Missing fields, strings, booleans, and
+nonfinite numbers produce <code class="docutils literal notranslate"><span class="pre">null</span></code>. Operands and the result must fit within ±(2⁵³ − 1),
+the range in which browsers can represent every integer. Fractional values use double precision. Use a numeric input’s <code class="docutils literal notranslate"><span class="pre">valueAsNumber</span></code> when passing its
+value to <code class="docutils literal notranslate"><span class="pre">add</span></code>. Use <code class="docutils literal notranslate"><span class="pre">concat</span></code> for text.</p>
+</section>
 </section>
 
 
@@ -797,6 +874,15 @@ show a separate copy button using the saved URL; the action does not bypass brow
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#copy-a-saved-link-in-the-same-action-sequence">Copy a saved link in the same action sequence</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#test-a-local-interaction-and-a-server-request">Test a local interaction and a server request</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#debounce-a-search-request">Debounce a search request</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#change-a-quantity-and-compute-a-total">Change a quantity and compute a total</a>
   </li>
 </ul>
 

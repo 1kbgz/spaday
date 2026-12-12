@@ -549,3 +549,79 @@ sets `{ok: true, error: null}`. Omit `result` when feedback is unnecessary.
 Clipboard access still requires browser permission and a secure context. Some browsers reject a
 write after an asynchronous save because the original user activation has expired. In that case,
 show a separate copy button using the saved URL; the action does not bypass browser restrictions.
+
+## Test a local interaction and a server request
+
+Serve the app and use a browser context per test. Load the page online so the browser has its
+component assets. Open Contact in the tabbed form, take the context offline, then click Details.
+The Name field should become visible. Edit it, restore connectivity and click Save.
+
+Observe real requests with Playwright’s `page.on("request", ...)`. Filter by the endpoint and
+method, record the parsed bodies, and assert that the list stays empty during the offline edit.
+After Save, wait for its response and the application's saved indicator. Assert the list contains
+exactly the submitted draft. Counting requests also catches a second listener submitting the form.
+
+```javascript
+const saves = [];
+page.on("request", (req) => {
+  if (req.method() === "POST" && new URL(req.url()).pathname === "/save")
+    saves.push(req.postDataJSON());
+});
+await context.setOffline(true);
+await page.locator('wa-tab[panel="details"]').click();
+await page.getByLabel("Name").fill("Grace");
+expect(saves).toEqual([]);
+await context.setOffline(false);
+const saved = page.waitForResponse((res) => new URL(res.url()).pathname === "/save");
+await page.getByRole("button", { name: "Save", exact: true }).click();
+expect((await saved).ok()).toBe(true);
+expect(saves).toEqual([{ name: "Grace", email: "ada@example.test" }]);
+```
+
+The [tabbed form test](../../js/tests/tabbed-form.spec.js) starts its Starlette app on a free
+port and exercises that sequence. The [settings form test](../../js/tests/examples-visual.spec.js)
+uses the same pattern with a local Reset action and a different save endpoint. From a development
+checkout with the browser assets built, run both:
+
+```bash
+cd js
+pnpm exec playwright test -g 'open Details offline|webawesome_forms paints'
+```
+
+## Debounce a search request
+
+Bind the search input to a keyed request with a quiet interval in milliseconds:
+
+```python
+from spaday import CallEndpoint, Request, element, event_value, obj
+
+search = element("input", type="search").on(
+    "input",
+    CallEndpoint("POST", "/search", obj({"query": event_value()}),
+                 result="matches", request=Request("search", debounce_ms=200)),
+)
+```
+
+The runtime captures the URL and JSON body on input. Each new input cancels the previous
+timer or in-flight request for that key. Only the latest response updates `matches`.
+Use a distinct key for each independent search in a Store. The pending flag, if configured,
+covers the wait and the request. Removing the control cancels both. Omit `debounce_ms`
+or use zero to start immediately. The accepted interval is 0 to 65,535 milliseconds.
+
+## Change a quantity and compute a total
+
+A quantity stepper and a total across two locations both use numeric addition. Seed a Store
+with `{"picked": 2, "remaining": 3}` and mount these elements in the same tree:
+
+```python
+from spaday import SetField, add, element, field
+
+pick_one = element("button", "Pick one").on("click", SetField("picked", add(field("picked"), 1)))
+total = element("output").compute("textContent", add(field("picked"), field("remaining")))
+```
+
+The first click changes the picked count to 3 and the total to 6. Use a negative operand
+for a decrement. Both operands must be numbers. Missing fields, strings, booleans, and
+nonfinite numbers produce `null`. Operands and the result must fit within ±(2⁵³ − 1),
+the range in which browsers can represent every integer. Fractional values use double precision. Use a numeric input's `valueAsNumber` when passing its
+value to `add`. Use `concat` for text.

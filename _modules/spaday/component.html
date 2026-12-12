@@ -759,6 +759,17 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    used by component catalogs; hand-authored catalog components may set it explicitly.</span>
 <span class="sd">    """</span>
 
+<div class="viewcode-block" id="Component.Events">
+<a class="viewcode-back" href="../../docs/src/api.html#spaday.Component.Events">[docs]</a>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Events</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Common DOM events for completion at an `.on` binding."""</span>
+
+        <span class="n">click</span> <span class="o">=</span> <span class="s2">"click"</span>
+        <span class="n">change</span> <span class="o">=</span> <span class="s2">"change"</span>
+        <span class="nb">input</span> <span class="o">=</span> <span class="s2">"input"</span>
+        <span class="n">submit</span> <span class="o">=</span> <span class="s2">"submit"</span></div>
+
+
     <span class="n">tag</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
     <span class="n">schema</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="n">ComponentSchema</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="c1">#: Reject unknown keywords at construction (see :meth:`set_strict_props`). Off by default.</span>

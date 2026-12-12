@@ -189,6 +189,9 @@
   <li class="fd-toc-item" data-depth="1">
     <a href="#one-manifest-both-bindings">One manifest, both bindings</a>
   </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#discover-events-and-use-a-component-on-a-page-or-in-a-notebook">Discover events and use a component on a page or in a notebook</a>
+  </li>
 </ul>
 </div>
   </div>
@@ -252,6 +255,33 @@ the JavaScript runtime’s registry — how each prop is set, which events to bi
 single manifest yields both the typed Python authoring API and the browser binding, with no chance of
 the two disagreeing.</p>
 </section>
+<section id="discover-events-and-use-a-component-on-a-page-or-in-a-notebook">
+<h2>Discover events and use a component on a page or in a notebook<a class="headerlink" href="#discover-events-and-use-a-component-on-a-page-or-in-a-notebook" title="Link to this heading">¶</a></h2>
+<p>Type <code class="docutils literal notranslate"><span class="pre">Component.Events.</span></code> in an editor for common DOM events such as <code class="docutils literal notranslate"><span class="pre">click</span></code>. A class
+generated with <code class="docutils literal notranslate"><span class="pre">spaday-cem</span> <span class="pre">--event-names</span></code> also exposes its manifest’s events. For example,
+<code class="docutils literal notranslate"><span class="pre">RecordPicker.Events.record_selected</span></code> is the string <code class="docutils literal notranslate"><span class="pre">&quot;record-selected&quot;</span></code>. Classes
+built with <code class="docutils literal notranslate"><span class="pre">classes()</span></code> expose the same names at runtime. Generate a module when
+you want static editor completion. Wire names that collide after replacing hyphens
+with underscores or cannot form public Python identifiers remain available as strings.
+Inspect <code class="docutils literal notranslate"><span class="pre">RecordPicker.schema.events</span></code> for the complete manifest list.
+An event name alone does not describe its payload. The element in this example
+sends a record ID in <code class="docutils literal notranslate"><span class="pre">detail.id</span></code>.</p>
+<p>The <a class="reference download internal" download="" href="../../_downloads/0abf38aa6f9f43ccc8e03a65edf0e8ad/picker.py"><span class="xref download myst">record picker</span></a> uses one package descriptor for
+its JavaScript and CSS. To regenerate the included class in <code class="docutils literal notranslate"><span class="pre">spaday/examples/record_picker</span></code>, run
+<code class="docutils literal notranslate"><span class="pre">spaday-cem</span> <span class="pre">custom-elements.json</span> <span class="pre">--event-names</span> <span class="pre">-o</span> <span class="pre">record_components.py</span></code>. Opt-in event names
+require a Spaday runtime that provides <code class="docutils literal notranslate"><span class="pre">Component.Events</span></code>. The default generator output is unchanged.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">spaday.examples.record_picker.picker</span><span class="w"> </span><span class="kn">import</span> <span class="n">package</span><span class="p">,</span> <span class="n">page</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">spaday.backends.starlette</span><span class="w"> </span><span class="kn">import</span> <span class="n">serve</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">spaday</span><span class="w"> </span><span class="kn">import</span> <span class="n">Widget</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">serve</span><span class="p">(</span><span class="n">page</span><span class="p">,</span> <span class="n">packages</span><span class="o">=</span><span class="p">[</span><span class="n">package</span><span class="p">],</span> <span class="n">store</span><span class="o">=</span><span class="p">{</span><span class="s2">"selected"</span><span class="p">:</span> <span class="s2">""</span><span class="p">})</span>
+<span class="n">widget</span> <span class="o">=</span> <span class="n">Widget</span><span class="p">(</span><span class="n">page</span><span class="p">(),</span> <span class="n">packages</span><span class="o">=</span><span class="p">[</span><span class="n">package</span><span class="p">],</span> <span class="n">state</span><span class="o">=</span><span class="p">{</span><span class="s2">"selected"</span><span class="p">:</span> <span class="s2">""</span><span class="p">})</span>
+</pre></div>
+</div>
+<p>Serve <code class="docutils literal notranslate"><span class="pre">app</span></code> with Uvicorn or display <code class="docutils literal notranslate"><span class="pre">widget</span></code> in a cell. The page serves the assets over HTTP.
+The notebook loads the selected package through widget comms. Clicking <strong>Choose record</strong>
+sets the output to <code class="docutils literal notranslate"><span class="pre">ops</span></code> in either host. Existing bindings can pass any DOM event string to <code class="docutils literal notranslate"><span class="pre">.on</span></code>.</p>
+</section>
 </section>
 
 
@@ -295,6 +325,9 @@ the two disagreeing.</p>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#one-manifest-both-bindings">One manifest, both bindings</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#discover-events-and-use-a-component-on-a-page-or-in-a-notebook">Discover events and use a component on a page or in a notebook</a>
   </li>
 </ul>
 
