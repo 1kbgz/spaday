@@ -36,6 +36,35 @@ The [hosted standalone gallery](https://1kbgz.github.io/spaday/lite/js/examples/
 the focused component examples without a local install. Peer packages host their own examples; open
 the [spaday-trees example](https://1kbgz.github.io/spaday-trees/lite/) directly.
 
+## Python event handlers in the browser and on the server
+
+Run `python -m spaday.examples.python_handlers` and open the North editor link printed in
+the terminal. Use two tabs to compare **Browser Python** (`/`) and **Server Python**
+(`/server`). Both pages use the same [controls](./python_handlers/app.py).
+
+```python
+mount("button", "Decrement").on("click", counter.decrement)
+mount("form", ...).on("submit", counter.save, run="server")
+```
+
+The mount sets the default. `run=` overrides it for one event. The shared
+[`Counter.decrement`](./python_handlers/shared.py) runs in either place. **Choose record**
+always runs in the browser, where Python reads `event.detail.id` and focuses the input.
+**Save** sends only the label to the server, which saves the current count for that tenant.
+Submit a blank label to see the validation error, then enter a label and try again.
+
+Open the South editor or North viewer link in a separate browser profile to see isolation
+and read-only access. The links are temporary demo credentials. Tabs in a profile share a
+session cookie. Restarting the server clears all counters and snapshots.
+
+This pilot uses an [example-local adapter](./python_handlers/bindings.py) and a
+[JavaScript bridge](./python_handlers/bridge.js). It leaves Spaday's public `.on()` API
+unchanged. Both pages load PyScript from the network because both include the picker.
+After startup the **Offline comparison** controls work without a connection.
+
+The browser test requires access to the PyScript CDN. From `js/`, run
+`SPADAY_PYSCRIPT=1 pnpm exec playwright test tests/python-handlers.spec.js`.
+
 ## Omnibus: the complete application
 
 [`__main__.py`](./__main__.py) combines the major spaday features in one Python-authored application:

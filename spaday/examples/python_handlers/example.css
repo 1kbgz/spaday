@@ -1,0 +1,14 @@
+body { color: #17344a; background: #f3f6f9; font: 16px/1.5 system-ui; margin: 0; }
+main { margin: 4rem auto; max-width: 48rem; padding: 0 1rem; }
+main > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; }
+section { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; background: white; padding: 1.25rem; border: 1px solid #dae2e9; border-radius: .75rem; margin-bottom: 1rem; }
+h2, form, [role=status] { flex-basis: 100%; min-width: 0; }
+h2 { margin: 0 0 .25rem; font-size: 1.2rem; }
+a { color: #036564; }
+button, input { font: inherit; padding: .4rem .7rem; border: 1px solid #b6c7d3; border-radius: .4rem; }
+button { cursor: pointer; background: #e9f5f5; color: #064f50; }
+[inert], button:disabled { opacity: .55; cursor: wait; }
+output { font: 1.4rem monospace; display: inline-block; min-width: 2ch; margin: 0 .25rem; }
+form { display: flex; gap: .5rem; margin-top: .5rem; }
+input { flex: 1; min-width: 0; }
+[role=status] { min-height: 1.5em; margin: 0; overflow-wrap: anywhere; }
