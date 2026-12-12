@@ -36,46 +36,47 @@ The [hosted standalone gallery](https://1kbgz.github.io/spaday/lite/js/examples/
 the focused component examples without a local install. Peer packages host their own examples; open
 the [spaday-trees example](https://1kbgz.github.io/spaday-trees/lite/) directly.
 
-## Python event handlers in the browser and on the server
+## Python event handlers at the box office
 
-Run `python -m spaday.examples.python_handlers` and open the North editor link printed in
-the terminal. Use two tabs to compare **Browser Python** (`/`) and **Server Python**
-(`/server`). Both pages use the same [controls](./python_handlers/app.py).
+Run `python -m spaday.examples.python_handlers` and open the North editor link printed
+in the terminal. Each theatre has a matinee and an evening show, each with six seats.
+
+1. Type `2` in **Tickets** and press Tab. Two seats turn purple and the total becomes $24.
+1. Select **Use sample name** or type a guest name, then **Book tickets**. Those seats
+   turn dark and the order clears. Four seats are still free.
+1. Try to order five more. The preview tells you how many fit. When you leave the field,
+   the server rejects the edit and restores the previous order. **Reset show** clears
+   that show's sales and order so you can try again.
+
+Open the same page in two tabs. Switch one to **Server Python**. Both tabs see the same
+order and sales, while the guest name stays in the tab where you entered it. Compare
+the [bindings](./python_handlers/app.py) for the two pages.
 
 ```python
-mount("button", "Decrement").on("click", counter.decrement)
-mount("input", name="reserved").on("input", preview, run="browser").on("change", counter.reserve)
-mount("form", ...).on("submit", counter.save, run="server", prevent_default=True)
+mount("button", "+").on("click", show.add_ticket)
+mount("input", name="tickets").on("input", preview, run="browser").on("change", show.set_tickets)
+mount("form", ...).on("submit", show.book, run="server", prevent_default=True)
 ```
 
-The mount sets the default. `run=` overrides it for one event. **Choose record** reads
-`event.detail.id` and focuses the label input in the browser. Type in **Reserved** to
-run an async Python preview. The bridge captures the value before the first await.
-Changing focus commits the reservation. Submitting the form cancels native navigation
-immediately and sends the label and counter revision to the server.
+The mount sets the default. `run=` overrides it for one event. Browser Python previews
+edits with the [shared methods](./python_handlers/shared.py). Server Python waits for
+confirmation. The server checks the seat limit and publishes accepted changes through
+transports. A rejected edit cancels later actions queued for that show. The other show
+and unsent guest names keep their values. A booking waits for earlier edits and stops
+if a change from another tab makes its preview stale.
 
-Each counter starts with three units. Reserve two, then click **Decrement** in both
-tabs. Only one decrement can take the last unit. The browser page runs the
-[shared method](./python_handlers/shared.py) immediately. The host runs the same
-method against its current state and enforces the limit for both pages. Only the
-host publishes changes to the shared transports model.
+**How to test this demo** includes two local practice orders that work offline after
+startup. Both pages load PyScript from the network for the async price preview and
+the sample guest picker. Shared commands require the host and never retry automatically.
 
-Try reserving four units. A rejection restores the latest confirmed reservation, count,
-remaining units and availability together. It cancels later edits and saves queued
-for that counter. The other counter and unsaved labels keep their values. **Save** waits
-for earlier edits and reports a conflict if another tab changed the preview.
-
-The login links are temporary demo credentials. Logging in again ends the previous
-session in that browser profile. Use separate profiles for the North viewer and South
-editor. Sessions last one hour. Restarting the server clears all counters and snapshots.
+Logging in again ends the previous session in that browser profile. Use separate profiles
+for the North viewer and South editor. Sessions last one hour. Restarting the server
+clears all bookings and invalidates the printed links.
 
 The [adapter](./python_handlers/bindings.py) and [bridge](./python_handlers/bridge.js)
-belong to this example. Spaday's public `.on()` API is unchanged. Both pages load PyScript
-from the network. After startup the **Offline comparison** controls work without a
-connection. Shared commands require the host and never retry automatically.
-
-From `js/`, run `pnpm exec playwright test tests/python-handlers.spec.js` for the
-server and lifecycle tests. Set `SPADAY_PYSCRIPT=1` to include the live PyScript cases.
+belong to this example. Spaday's public `.on()` API is unchanged. From `js/`, run
+`pnpm exec playwright test tests/python-handlers.spec.js` for the server and lifecycle tests.
+Set `SPADAY_PYSCRIPT=1` to include the live PyScript cases.
 
 ## Omnibus: the complete application
 

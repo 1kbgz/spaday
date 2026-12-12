@@ -2,11 +2,14 @@ import { attachController, registerHandler } from "/js/cdn/index.js";
 
 const views = new WeakMap();
 
-function counterView(section, view) {
+function showView(section, view) {
   const { store, signal } = view;
   const name = section.id;
-  const input = section.querySelector("[name=reserved]");
+  const input = section.querySelector("[name=tickets]");
+  const guest = section.querySelector("[name=guest]");
+  const seats = [...section.querySelectorAll(".seats i")];
   const status = section.querySelector("[role=status]");
+  const hint = section.querySelector(".hint");
   const queue = [];
   let confirmed, displayed;
   let draft = false;
@@ -17,11 +20,49 @@ function counterView(section, view) {
     },
     { signal },
   );
+  // WebKit's default mouse action can collapse the selection before the first keystroke.
+  input.addEventListener("focus", () => input.select(), { signal });
+  input.addEventListener(
+    "mousedown",
+    (event) => {
+      if (event.button === 0 && !draft) {
+        event.preventDefault();
+        input.focus();
+        input.select();
+      }
+    },
+    { signal },
+  );
+  input.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Enter") input.blur();
+    },
+    { signal },
+  );
+  section.querySelector("record-picker button").textContent = "Use sample name";
 
   function render(state) {
     displayed = state;
-    store.set(name, { ...state, availability: state.available ? "Open" : "Full" });
-    if (!draft) input.value = state.reserved;
+    const { sold, tickets, total, remaining } = state;
+    const limit = seats.length - sold;
+    store.set(name, { ...state, remaining: Math.max(0, remaining), price: "$" + total });
+    seats.forEach((seat, index) => {
+      seat.className = index < sold ? "sold" : index < sold + tickets ? "selected" : "";
+    });
+    if (!draft) input.value = tickets;
+    input.disabled = limit === 0;
+    section.querySelector(".stepper button:first-child").disabled = tickets <= 0;
+    section.querySelector(".stepper button:last-child").disabled = remaining <= 0;
+    section.querySelector("form button").disabled = limit === 0;
+    hint.classList.toggle("full", limit === 0);
+    if (!draft)
+      store.set(
+        name + "Hint",
+        limit
+          ? "Choose 0 to " + limit + " tickets."
+          : "Sold out. Reset this show or choose the other time.",
+      );
   }
 
   function accept(state) {
@@ -37,7 +78,7 @@ function counterView(section, view) {
   const stop = store.subscribe("board." + name, sync);
   signal.addEventListener("abort", stop, { once: true });
 
-  // Only the head is sent. Later edits and saves on this counter depend on it.
+  // Only the head is sent. Later edits and bookings for this show depend on it.
   async function drain() {
     let revision = confirmed.revision;
     while (queue.length && !signal.aborted) {
@@ -59,12 +100,12 @@ function counterView(section, view) {
         ok = response.ok;
       } catch {
         if (signal.aborted) return;
-        result = { message: "Could not confirm the change. Check the counter before retrying." };
+        result = { message: "Could not confirm the change. Check the seat count before retrying." };
       }
       accept(result.state);
       queue.shift();
-      // A concurrent edit can change the result of a successful decrement.
-      // A queued Save must never commit a different value than its preview.
+      // A concurrent edit can change the result of a successful ticket edit.
+      // A queued booking must match the preview.
       if (
         ok &&
         queue.length &&
@@ -72,7 +113,7 @@ function counterView(section, view) {
         Object.keys(preview).some((key) => result.state[key] !== preview[key])
       ) {
         ok = false;
-        result.message = "Another tab changed the counter. Review it before continuing.";
+        result.message = "Another tab changed your order. Check the ticket count before booking.";
       }
       if (!ok) {
         const skipped = queue.length;
@@ -81,13 +122,17 @@ function counterView(section, view) {
         for (const field of result.fields ?? []) {
           section.querySelector('[name="' + field + '"]')?.setAttribute("aria-invalid", "true");
         }
+        status.className = "error";
         status.textContent =
-          result.message + (skipped ? " Dependent actions cancelled: " + skipped : "");
+          result.message + (skipped ? " Later changes to this show were cancelled." : "");
         return;
       }
+      if (handler === name + ".book" && guest.value === args.guest) guest.value = "";
+      if (handler === name + ".reset") guest.value = "";
       revision = result.state.revision;
       if (!queue.length) {
         render(confirmed);
+        status.className = "success";
         status.textContent = result.message || "";
       }
     }
@@ -99,6 +144,13 @@ function counterView(section, view) {
       view.pending.delete(input);
       store.set(name + "Hint", "");
     }
+    // A click on Book can blur an invalid draft and restore the old count before submit.
+    if (binding.name === name + ".book" && input.hasAttribute("aria-invalid")) {
+      input.removeAttribute("aria-invalid");
+      status.textContent += " Check the ticket count before booking again.";
+      input.focus();
+      return;
+    }
     for (const el of section.querySelectorAll("[aria-invalid]")) el.removeAttribute("aria-invalid");
     if (binding.run === "browser") {
       try {
@@ -106,7 +158,12 @@ function counterView(section, view) {
       } catch (error) {
         render(displayed);
         input.setAttribute("aria-invalid", "true");
-        status.textContent = error.message.split("\n").filter(Boolean).at(-1);
+        status.className = "error";
+        status.textContent = error.message
+          .split("\n")
+          .filter(Boolean)
+          .at(-1)
+          .replace(/^ValueError: /, "");
         return;
       }
     }
@@ -115,7 +172,8 @@ function counterView(section, view) {
       args,
       preview: binding.run === "browser" ? displayed : null,
     });
-    status.textContent = "Working…";
+    status.className = "";
+    status.textContent = "Updating…";
     if (queue.length === 1) drain();
   };
 }
@@ -128,7 +186,7 @@ document.addEventListener("spaday:ready", ({ detail: { root, store, dispose } })
     const identity = root.querySelector("#identity");
     const shared = root.querySelector("#shared");
     identity.textContent =
-      store.get("tenant") + (store.get("write") ? " · Editor" : " · Read only");
+      store.get("tenant") + " Theatre" + (store.get("write") ? " · Box office" : " · Read only");
     shared.inert = !store.get("write");
 
     const expire = () => {
@@ -148,11 +206,16 @@ document.addEventListener("spaday:ready", ({ detail: { root, store, dispose } })
       }
     };
     window.addEventListener("focus", check, { signal });
-    const stop = store.subscribe("board.connected", check);
-    const view = { store, generation, signal, expire, counters: new Map(), pending: new WeakMap() };
+    const connection = root.querySelector("#connection");
+    const online = () => {
+      connection.textContent = store.get("board.connected") ? "Live updates on" : "Reconnecting…";
+      check();
+    };
+    const stop = store.subscribe("board.connected", online);
+    const view = { store, generation, signal, expire, shows: new Map(), pending: new WeakMap() };
     views.set(root, view);
     for (const section of shared.querySelectorAll("section")) {
-      view.counters.set(section.id, counterView(section, view));
+      view.shows.set(section.id, showView(section, view));
     }
     const status = root.querySelector("#runtime");
     const ready = () => {
@@ -166,7 +229,7 @@ document.addEventListener("spaday:ready", ({ detail: { root, store, dispose } })
     };
     window.addEventListener("python-ready", ready, { signal });
     ready();
-    check();
+    online();
     const timeout = setTimeout(() => {
       if (!window.dispatchPython)
         status.textContent = "Python unavailable. Check PyScript access and reload.";
@@ -188,13 +251,13 @@ registerHandler("python", (event, element) => {
   const { store, signal } = view;
   if (binding.run === "browser" && !window.dispatchPython) return;
   if (binding.name.startsWith("local.")) {
-    const state = { count: store.get("local"), reserved: 0 };
-    store.set("local", window.dispatchPython(binding.name, event, state, {}).count);
+    const state = { tickets: store.get("local"), sold: 0 };
+    store.set("local", window.dispatchPython(binding.name, event, state, {}).tickets);
     return;
   }
   const section = element.closest("section");
   if (!binding.name.includes(".")) {
-    const result = window.dispatchPython(binding.name, event, null, {}, signal);
+    const result = window.dispatchPython(binding.name, event, store.get(section.id), {}, signal);
     if (result?.then) {
       view.pending.set(element, result);
       const report = (text) => {
@@ -209,5 +272,5 @@ registerHandler("python", (event, element) => {
   for (const key of binding.params) {
     args[key] = element.elements ? element.elements.namedItem(key).value : element.value;
   }
-  view.counters.get(section.id)(binding, event, args);
+  view.shows.get(section.id)(binding, event, args);
 });

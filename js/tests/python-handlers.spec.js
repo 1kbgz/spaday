@@ -66,7 +66,9 @@ uvicorn.Server(uvicorn.Config(app, log_level="error")).run(sockets=[sock])
         return async (path = "/") => {
           const page = await context.newPage();
           await page.goto(origin + path);
-          await expect(page.locator("#primary output")).toHaveText(/^-?\d+$/);
+          await expect(page.locator("#matinee .legend b").first()).toHaveText(
+            "0",
+          );
           if (python)
             await expect(page.locator("#runtime")).toHaveText(
               "Browser Python ready",
@@ -85,15 +87,16 @@ uvicorn.Server(uvicorn.Config(app, log_level="error")).run(sockets=[sock])
 });
 
 const total = (page, n) =>
-  expect(page.locator("#primary output")).toHaveText(String(n));
-const status = (page) => page.locator("#primary [role=status]");
-const decrement = (page) => page.locator("#primary > button").click();
-const reserved = (page) => page.locator("#primary [name=reserved]");
-const label = (page) => page.locator("#primary [name=label]");
-const save = (page) => page.locator("#primary form button").click();
+  expect(page.locator("#matinee .legend b").nth(1)).toHaveText(String(n));
+const status = (page) => page.locator("#matinee [role=status]");
+const addTicket = (page) =>
+  page.locator('#matinee [aria-label="Add one ticket"]').click();
+const tickets = (page) => page.locator("#matinee [name=tickets]");
+const guest = (page) => page.locator("#matinee [name=guest]");
+const book = (page) => page.locator("#matinee form button").click();
 
 async function hold(page, handler) {
-  const pattern = "**/command/primary." + handler;
+  const pattern = "**/command/matinee." + handler;
   let release;
   const gate = new Promise((resolve) => (release = resolve));
   await page.route(
@@ -116,14 +119,14 @@ test("read-only subscriptions, reconnect and session changes", async ({
   const south = await (await pilot.session("South"))("/server");
   const viewer = await (await pilot.session("Viewer"))("/server");
   await expect(viewer.locator("#shared")).toHaveJSProperty("inert", true);
-  await expect(peer.locator("#primary > button")).toHaveJSProperty(
-    "inert",
-    true,
-  );
+  await expect(
+    peer.locator('#matinee [aria-label="Add one ticket"]'),
+  ).toHaveJSProperty("inert", true);
+  await peer.locator("summary").click();
   await peer.locator("#native").click();
-  await expect(peer.locator("main > section output").first()).toHaveText("-1");
-  await decrement(host);
-  for (const page of [host, peer, viewer]) await total(page, -1);
+  await expect(peer.locator(".practice output").first()).toHaveText("1");
+  await addTicket(host);
+  for (const page of [host, peer, viewer]) await total(page, 1);
   await total(south, 0);
   const previous = await peer.evaluate(() => {
     sockets.at(-1).close();
@@ -133,46 +136,52 @@ test("read-only subscriptions, reconnect and session changes", async ({
     (n) => sockets.length > n && view.store.get("board.connected"),
     previous,
   );
-  await decrement(host);
-  await total(peer, -2);
+  await addTicket(host);
+  await total(peer, 2);
   await pilot.login(host.context(), "South");
   for (const page of [host, peer])
     await expect(page.locator("#expired")).toBeVisible();
   await total(south, 0);
   await host.reload();
-  await expect(host.locator("#identity")).toHaveText("South · Editor");
-  await decrement(host);
-  await total(south, -1);
-  await total(viewer, -2);
+  await expect(host.locator("#identity")).toHaveText(
+    "South Theatre · Box office",
+  );
+  await addTicket(host);
+  await total(south, 1);
+  await total(viewer, 2);
   await pilot.login(host.context(), "Viewer");
   await expect(host.locator("#expired")).toBeVisible();
 });
 
-test("Save waits for a prior edit and sends only declared arguments", async ({
+test("Book waits for a prior edit and sends only declared arguments", async ({
   pilot,
 }) => {
   const page = await (await pilot.session("North"))("/server");
-  await save(page);
-  await expect(status(page)).toHaveText("Enter a label");
-  await label(page).fill("ops");
-  await label(page).evaluate((input) => {
+  await addTicket(page);
+  await expect(status(page)).toHaveText("");
+  await book(page);
+  await expect(status(page)).toHaveText(
+    "Enter the guest’s name or use the sample name.",
+  );
+  await guest(page).fill("Alex");
+  await guest(page).evaluate((input) => {
     const extra = document.createElement("input");
     extra.name = "tenant";
     input.form.append(extra);
   });
-  const pending = await hold(page, "decrement");
-  const submitted = page.waitForRequest("**/command/primary.save");
-  await decrement(page);
+  const pending = await hold(page, "add_ticket");
+  const submitted = page.waitForRequest("**/command/matinee.book");
+  await addTicket(page);
   await pending.request;
-  await save(page);
-  await label(page).fill("new draft");
+  await book(page);
+  await guest(page).fill("new draft");
   pending.release();
   expect((await submitted).postDataJSON()).toEqual({
-    args: { label: "ops" },
-    revision: 1,
+    args: { guest: "Alex" },
+    revision: 2,
   });
-  await expect(status(page)).toHaveText("Saved ops at -1");
-  await expect(label(page)).toHaveValue("new draft");
+  await expect(status(page)).toHaveText("Booked 2 tickets for Alex · $24.");
+  await expect(guest(page)).toHaveValue("new draft");
 });
 
 test("a late response cannot write into a disposed or replacement mount", async ({
@@ -184,24 +193,24 @@ test("a late response cannot write into a disposed or replacement mount", async 
     const original = window.fetch;
     window.fetch = (url, opts) => {
       window.fetch = original;
-      window.saveSignal = opts.signal;
+      window.bookSignal = opts.signal;
       return Promise.resolve({
         ok: true,
         json: () =>
           new Promise((resolve) => {
             window.complete = () =>
-              resolve({ message: "stale", state: { revision: 0, count: 0 } });
+              resolve({ message: "stale", state: { revision: 0, tickets: 0 } });
           }),
       });
     };
   });
-  await save(page);
+  await book(page);
   await page.waitForFunction(() => window.complete !== undefined);
   await page.evaluate(async () => {
     const { mount } = await import("/js/cdn/index.js");
     const { root: old, store, dispose } = view;
     dispose();
-    if (!window.saveSignal.aborted) throw Error("save still in flight");
+    if (!window.bookSignal.aborted) throw Error("book still in flight");
     const root = mount(document.body, tree, store);
     document.dispatchEvent(
       new CustomEvent("spaday:ready", { detail: { root, store } }),
@@ -221,61 +230,106 @@ test.describe("main-thread Python", () => {
   );
   test.setTimeout(90000);
 
-  test("competing browser decrements consume the last unit only once", async ({
+  test("the box office explains the limit before blur and can reopen a sold-out show", async ({
     pilot,
   }) => {
+    const north = await pilot.session("North", true);
+    const page = await north();
+    const matinee = page.locator("#matinee");
+    const field = tickets(page);
+    await field.click();
+    await field.press("2");
+    await field.press("Tab");
+    await expect(field).toHaveValue("2");
+    await expect(matinee.locator("output")).toHaveText("$24");
+    await expect(matinee.locator(".seats .selected")).toHaveCount(2);
+    await guest(page).fill("Alex");
+    await field.fill("x");
+    await book(page);
+    await expect(status(page)).toContainText("Check the ticket count");
+    await expect(field).toHaveValue("2");
+    await expect(guest(page)).toHaveValue("Alex");
+    await expect(matinee.locator(".seats .sold")).toHaveCount(0);
+    await book(page);
+    await expect(status(page)).toHaveText("Booked 2 tickets for Alex · $24.");
+    await expect(matinee.locator(".seats .sold")).toHaveCount(2);
+    await expect(field).toHaveValue("0");
+    await field.fill("5");
+    await expect(matinee.locator(".hint")).toContainText(
+      "only 4 seats are left",
+    );
+    await field.press("Enter");
+    await expect(status(page)).toContainText("Restored 0 tickets");
+    await expect(field).toHaveValue("0");
+    await field.fill("4");
+    await field.press("Enter");
+    await guest(page).fill("Sam");
+    await book(page);
+    await expect(status(page)).toHaveText("Booked 4 tickets for Sam · $48.");
+    await expect(field).toBeDisabled();
+    await expect(matinee.locator(".hint")).toContainText("Sold out");
+    await matinee.getByRole("button", { name: "Reset show" }).click();
+    await expect(field).toBeEnabled();
+    await expect(matinee.locator(".seats .sold")).toHaveCount(0);
+    await expect(matinee.locator(".legend b")).toHaveText(["0", "0", "6"]);
+  });
+
+  test("two tabs can add the last seat only once", async ({ pilot }) => {
     const north = await pilot.session("North", true);
     const a = await north(),
       b = await north();
     await a.context().setOffline(true);
+    await a.locator("summary").click();
     await a.locator("#local").click();
-    await expect(a.locator("main > section output").last()).toHaveText("-1");
+    await expect(a.locator(".practice output").last()).toHaveText("1");
     await a.context().setOffline(false);
-    await reserved(a).fill("2");
-    await reserved(a).blur();
-    await expect(reserved(b)).toHaveValue("2");
+    await tickets(a).fill("5");
+    await tickets(a).blur();
+    await expect(tickets(b)).toHaveValue("5");
     const edits = [];
     for (const page of [a, b]) {
-      const edit = await hold(page, "decrement");
+      const edit = await hold(page, "add_ticket");
       edits.push(edit);
-      await decrement(page);
+      await addTicket(page);
       await edit.request;
-      await total(page, -1);
+      await total(page, 6);
     }
     edits[0].release();
     await expect(status(a)).toHaveText("");
     edits[1].release();
-    await expect(status(b)).toContainText("No units left");
+    await expect(status(b)).toContainText("You asked for 7");
     for (const page of [a, b]) {
-      await total(page, -1);
-      await expect(page.locator("#primary strong")).toHaveText("0");
+      await total(page, 6);
+      await expect(page.locator("#matinee .legend b").last()).toHaveText("0");
     }
   });
 
-  test("a peer changing a preview invalidates the queued save", async ({
+  test("a peer changing a preview invalidates the queued booking", async ({
     pilot,
   }) => {
     const north = await pilot.session("North", true);
     const page = await north(),
       peer = await north("/server");
-    const edit = await hold(page, "decrement");
-    const saves = [];
+    const edit = await hold(page, "add_ticket");
+    const books = [];
     page.on("request", (r) => {
-      if (r.url().endsWith("primary.save")) saves.push(r.url());
+      if (r.url().endsWith("matinee.book")) books.push(r.url());
     });
-    await decrement(page);
+    await addTicket(page);
     await edit.request;
-    await total(page, -1);
-    await label(page).fill("visible");
-    await save(page);
-    await decrement(peer);
-    await total(peer, -1);
+    await total(page, 1);
+    await guest(page).fill("visible");
+    await book(page);
+    await addTicket(peer);
+    await total(peer, 1);
     edit.release();
-    await total(page, -2);
+    await total(page, 2);
     await expect(status(page)).toContainText("Another tab");
-    expect(saves).toEqual([]);
-    await save(page);
-    await expect(status(page)).toHaveText("Saved visible at -2");
+    expect(books).toEqual([]);
+    await book(page);
+    await expect(status(page)).toHaveText(
+      "Booked 2 tickets for visible · $24.",
+    );
   });
 
   test("rejection rolls back the dependent edits and preserves an independent draft", async ({
@@ -284,50 +338,55 @@ test.describe("main-thread Python", () => {
     const north = await pilot.session("North", true);
     const a = await north(),
       peer = await north("/server");
-    const pending = await hold(a, "reserve");
-    await reserved(a).fill("4");
-    await reserved(a).blur();
+    const pending = await hold(a, "set_tickets");
+    await tickets(a).fill("7");
+    await tickets(a).blur();
     await pending.request;
-    await expect(a.locator("#primary strong")).toHaveText("-1");
-    await decrement(a);
-    await total(a, -1);
-    await label(a).fill("keep");
-    await save(a);
-    await a.locator("#secondary > button").click();
-    await expect(peer.locator("#secondary output")).toHaveText("-1");
+    await expect(tickets(a)).toHaveValue("7");
+    await a.getByRole("button", { name: "Remove one ticket" }).first().click();
+    await total(a, 6);
+    await guest(a).fill("keep");
+    await book(a);
+    await a.locator('#evening [aria-label="Add one ticket"]').click();
+    await expect(peer.locator("#evening .legend b").nth(1)).toHaveText("1");
     await total(peer, 0);
     pending.release();
-    await expect(status(a)).toContainText("Dependent actions cancelled: 2");
+    await expect(status(a)).toContainText(
+      "Later changes to this show were cancelled",
+    );
     await total(a, 0);
-    await expect(reserved(a)).toHaveValue("0");
-    await expect(reserved(a)).toHaveAttribute("aria-invalid", "true");
-    await expect(a.locator("#primary strong")).toHaveText("3");
-    await expect(label(a)).toHaveValue("keep");
-    await expect(a.locator("#secondary output")).toHaveText("-1");
-    await save(a);
-    await expect(status(a)).toHaveText("Saved keep at 0");
+    await expect(tickets(a)).toHaveValue("0");
+    await expect(tickets(a)).toHaveAttribute("aria-invalid", "true");
+    await expect(a.locator("#matinee .legend b").last()).toHaveText("6");
+    await expect(guest(a)).toHaveValue("keep");
+    await expect(a.locator("#evening .legend b").nth(1)).toHaveText("1");
+    await addTicket(a);
+    await book(a);
+    await expect(status(a)).toHaveText("Booked 1 ticket for keep · $12.");
   });
 
   test("one input handles native focus, async browser input and server change", async ({
     pilot,
   }) => {
     const page = await (await pilot.session("North", true))("/server");
-    const field = reserved(page);
-    const hint = page.locator("#primary small");
+    const field = tickets(page);
+    const hint = page.locator("#matinee .hint");
     await field.fill("x");
-    await expect(hint).toHaveText("Enter a whole number");
+    await expect(hint).toHaveText("Enter a whole number of tickets.");
     await field.fill("1");
     await field.fill("2");
-    await expect(hint).toHaveText("Reserve 2 on change");
-    const change = page.waitForRequest("**/command/primary.reserve");
+    await expect(hint).toHaveText(
+      "2 tickets for $24. Press Enter or leave the field to update.",
+    );
+    const change = page.waitForRequest("**/command/matinee.set_tickets");
     await field.blur();
-    expect((await change).postDataJSON().args).toEqual({ reserved: "2" });
-    await expect(page.locator("#primary strong")).toHaveText("1");
+    expect((await change).postDataJSON().args).toEqual({ tickets: "2" });
+    await expect(page.locator("#matinee .legend b").last()).toHaveText("4");
     await field.focus();
     await expect(hint).toHaveText("");
-    await page.locator("#primary record-picker button").click();
-    await expect(label(page)).toBeFocused();
-    await expect(label(page)).toHaveValue("ops");
+    await page.locator("#matinee record-picker button").click();
+    await expect(guest(page)).toBeFocused();
+    await expect(guest(page)).toHaveValue("Sam Lee");
     await field.fill("1");
     await page.evaluate(() => view.dispose());
     await expect(page.locator("main")).toHaveCount(0);

@@ -18,26 +18,33 @@ from spaday.bootstrap import bootstrap, bundles_dir, tree_json
 from spaday.examples.record_picker.picker import RecordPicker, package
 
 from .bindings import Mount
-from .shared import DOM, EDITS, NAMES, Counter, preview, resolve, select_record
+from .shared import CAPACITY, DOM, EDITS, PRICE, SHOWS, Show, limit_message, preview, resolve, select_guest, tickets_text
 
 ROOT = Path(__file__).parent
-COOKIE = "spaday_handlers"
+COOKIE = "spaday_box_office"
 
 
-class HostCounter(Counter):
-    async def save(self, label):
-        if not label.strip():
-            raise ValueError("Enter a label")
+class HostShow(Show):
+    async def book(self, guest):
+        if not self.tickets:
+            raise ValueError("Choose at least one ticket before booking.")
+        if not guest.strip():
+            raise ValueError("Enter the guest’s name or use the sample name.")
         await asyncio.sleep(0.15)  # Stand in for asynchronous storage.
-        return label.strip()
+        self.sold += self.tickets
+        self.tickets = 0
+        return guest.strip()
+
+    def reset(self):
+        self.sold = self.tickets = 0
 
 
-COMMANDS = (*EDITS, HostCounter.save)
+COMMANDS = (*EDITS, HostShow.book, HostShow.reset)
 
 
 class Board(BaseModel):
-    primary: dict
-    secondary: dict
+    matinee: dict
+    evening: dict
 
 
 @dataclass
@@ -48,56 +55,108 @@ class Session:
     sockets: set = data_field(default_factory=set)
 
 
-def controls(mount, counter):
-    label = element("input", name="label", placeholder="Snapshot label", **{"aria-label": "Snapshot label"})
-    reservation = (
-        mount("input", name="reserved", inputmode="numeric")
-        .on("focus", SetField(f"{counter.name}Hint", ""))
+def controls(mount, show):
+    name = show.name
+    tickets = (
+        mount("input", name="tickets", inputmode="numeric", autocomplete="off", **{"aria-label": "Tickets", "aria-describedby": f"{name}-hint"})
+        .on("focus", SetField(f"{name}Hint", ""))
         .on("input", preview, run="browser")
-        .on("change", counter.reserve)
+        .on("change", show.set_tickets)
     )
     return element(
         "section",
-        element("h2", counter.name.title()),
-        element("output").bind("textContent", f"{counter.name}.count"),
-        mount("button", "Decrement").on("click", counter.decrement),
-        mount(RecordPicker(record_id="ops")).on(RecordPicker.Events.record_selected, select_record, run="browser"),
-        element("label", "Reserved ", reservation),
-        element("small", role="note").bind("textContent", f"{counter.name}Hint"),
-        element("span", "Remaining ", element("strong").bind("textContent", f"{counter.name}.remaining")),
-        element("span").bind("textContent", f"{counter.name}.availability"),
-        mount("form", label, element("button", "Save", type="submit")).on("submit", counter.save, run="server", prevent_default=True),
+        element("header", element("h2", name.title()), element("time", SHOWS[name])),
+        element("div", *(element("i") for _ in range(CAPACITY)), class_="seats", **{"aria-hidden": "true"}),
+        element(
+            "div",
+            element("span", element("b").bind("textContent", f"{name}.sold"), " sold"),
+            element("span", element("b").bind("textContent", f"{name}.tickets"), " in order"),
+            element("span", element("b").bind("textContent", f"{name}.remaining"), " free"),
+            class_="legend",
+        ),
+        element(
+            "div",
+            element("div", element("strong", "Tickets"), element("small", f"${PRICE} each")),
+            element(
+                "div",
+                mount("button", "−", **{"aria-label": "Remove one ticket"}).on("click", show.remove_ticket),
+                tickets,
+                mount("button", "+", **{"aria-label": "Add one ticket"}).on("click", show.add_ticket),
+                class_="stepper",
+            ),
+            element("output", **{"aria-label": "Order total"}).bind("textContent", f"{name}.price"),
+            class_="order",
+        ),
+        element("small", id=f"{name}-hint", class_="hint", **{"aria-live": "polite"}).bind("textContent", f"{name}Hint"),
+        element(
+            "div",
+            element("label", "Guest name", **{"for": f"{name}-guest"}),
+            mount(RecordPicker(record_id="Sam Lee")).on(RecordPicker.Events.record_selected, select_guest, run="browser"),
+            class_="guest",
+        ),
+        mount(
+            "form",
+            element("input", name="guest", id=f"{name}-guest", placeholder="Enter a name", autocomplete="off"),
+            element("button", "Book tickets", type="submit"),
+        ).on("submit", show.book, run="server", prevent_default=True),
         element("p", role="status"),
-        id=counter.name,
+        mount("button", "Reset show", class_="reset").on("click", show.reset, run="server"),
+        id=name,
     )
 
 
 def page(default):
-    counters = [HostCounter(name) for name in NAMES]
-    local = Counter("local")
+    shows = [HostShow(name) for name in SHOWS]
+    local = Show("local")
 
     def handlers(methods):
-        return {method.__get__(counter): f"{counter.name}.{method.__name__}" for counter in counters for method in methods}
+        return {method.__get__(show): f"{show.name}.{method.__name__}" for show in shows for method in methods}
 
-    browser = {**handlers(EDITS), **{fn: fn.__name__ for fn in DOM}, local.decrement: "local.decrement"}
+    browser = {**handlers(EDITS), **{fn: fn.__name__ for fn in DOM}, local.add_ticket: "local.add_ticket"}
     mount = Mount(browser=browser, server=handlers(COMMANDS), default=default)
     return element(
         "main",
-        element("nav", element("a", "Browser Python", href="/"), " / ", element("a", "Server Python", href="/server")),
-        element("h1", "Run in the browser" if default == "browser" else "Run on the server"),
-        element("strong", id="identity"),
         element(
-            "p", element("span", "Starting browser Python…", id="runtime"), " · Connected: ", element("span").bind("textContent", "board.connected")
+            "header",
+            element("strong", id="identity"),
+            element(
+                "nav",
+                *(
+                    element("a", label, href=url, **{"aria-current": "page" if mode == default else None})
+                    for mode, label, url in (("browser", "Browser Python", "/"), ("server", "Server Python", "/server"))
+                ),
+            ),
         ),
-        element("p", "Each counter has three units. Decrement uses one. Change Reserved to set units aside. The server checks both together."),
-        element("div", *(controls(mount, counter) for counter in counters), id="shared", inert=True),
+        element("h1", "Box office"),
+        element("p", f"Each show has {CAPACITY} seats. Choose tickets, enter a guest name and book. Reset a show to start over."),
+        element("div", *(controls(mount, show) for show in shows), id="shared", inert=True),
         element(
-            "section",
-            element("h2", "Offline comparison"),
-            element("output").bind("textContent", "native"),
-            mount("button", "Native action", id="native").on("click", SetField("native", add(field("native"), -1))),
-            element("output").bind("textContent", "local"),
-            mount("button", "Browser Python", id="local").on("click", local.decrement, run="browser"),
+            "footer",
+            element("span", id="connection"),
+            element("span", "Starting browser Python…", id="runtime"),
+        ),
+        element(
+            "details",
+            element("summary", "How to test this demo"),
+            element(
+                "p",
+                "Open this page in two tabs. Switch one to Server Python. They share ticket counts at this theatre, but guest names stay in each tab.",
+            ),
+            element(
+                "p",
+                f"Try entering {CAPACITY + 1} tickets. The server rejects the order and restores your last quantity. The other show stays unchanged.",
+            ),
+            element("p", "Browser Python previews edits immediately. Server Python waits for confirmation. The server checks every booking."),
+            element("h3", "Offline practice"),
+            element("p", "Add a ticket to each practice order. These counts stay in this tab and work offline after Python loads."),
+            element(
+                "div",
+                mount("button", "Add ticket · Native action", id="native").on("click", SetField("native", add(field("native"), 1))),
+                element("output").bind("textContent", "native"),
+                mount("button", "Add ticket · Browser Python", id="local").on("click", local.add_ticket, run="browser"),
+                element("output").bind("textContent", "local"),
+                class_="practice",
+            ),
         ),
     )
 
@@ -111,12 +170,12 @@ def create_app():
     # The printed links are demo credentials. Each login creates a distinct, revocable session.
     accounts = {token_urlsafe(): role for role in (("North", True), ("North", False), ("South", True))}
     sessions = {}
-    saved = {}
+    bookings = {}
     hub = Hub(key=lambda connection: connection.state.tenant)
     boards = {}
     models = {}
     for tenant in ("North", "South"):
-        boards[tenant] = Board(**{name: dict(Counter(name).snapshot(), revision=0) for name in NAMES})
+        boards[tenant] = Board(**{name: dict(Show(name).snapshot(), revision=0) for name in SHOWS})
         models[tenant] = hub.share(boards[tenant])
         # All sockets are observers. Only a validated host command can change the board.
         hub.subscribe(tenant, models[tenant])
@@ -180,13 +239,13 @@ def create_app():
 
         tenant = session.tenant
         name, _, method = request.path_params["handler"].partition(".")
-        if name not in NAMES:
-            return JSONResponse({"message": "Unknown counter"}, 404)
+        if name not in SHOWS:
+            return JSONResponse({"message": "Unknown show"}, 404)
         board = boards[tenant]
         state = getattr(board, name)
-        counter = HostCounter(name, state["count"], state["reserved"])
+        show = HostShow(name, state["sold"], state["tickets"])
         try:
-            callback = resolve(counter, method, COMMANDS)
+            callback = resolve(show, method, COMMANDS)
         except ValueError:
             return JSONResponse({"message": "Unknown handler"}, 404)
         args = body["args"]
@@ -196,9 +255,10 @@ def create_app():
         def reject(message, fields, status=422):
             return JSONResponse({"message": message, "fields": fields, "state": getattr(board, name)}, status)
 
-        # Decrements compose against the latest state. Assignments and saves require the observed revision.
-        if method != "decrement" and body["revision"] != state["revision"]:
-            return reject("The counter changed. Review it and try again.", [], 409)
+        # Relative edits can use current inventory. An absolute quantity or sale needs the revision the clerk saw.
+        conflict = "Another tab changed this order. Check the ticket count and try again."
+        if method not in ("add_ticket", "remove_ticket") and body["revision"] != state["revision"]:
+            return reject(conflict, [], 409)
         try:
             result = callback(**args)
             if isawaitable(result):
@@ -208,18 +268,26 @@ def create_app():
         if current(request) is not session:
             return JSONResponse({"message": "Session changed"}, 409)
         if getattr(board, name) is not state:
-            return reject("The counter changed. Review it and try again.", [], 409)
+            return reject(conflict, [], 409)
 
-        if callback == counter.save:
-            saved[tenant, name, result] = counter.count
-            return JSONResponse({"message": f"Saved {result} at {counter.count}", "state": state})
-        next_state = counter.snapshot()
+        next_state = show.snapshot()
+        if show.tickets < 0:
+            return reject("This order is already empty. Add a ticket with +.", ["tickets"])
         if next_state["remaining"] < 0:
-            return reject("No units left for that change. Check the reservation.", ["reserved", "count", "remaining"])
+            message = limit_message(show.tickets, CAPACITY - show.sold)
+            return reject(f"{message} Restored {tickets_text(state['tickets'])}.", ["tickets", "remaining", "total"])
+
+        message = ""
+        if callback == show.book:
+            bookings.setdefault((tenant, name), []).append((result, state["tickets"]))
+            message = f"Booked {tickets_text(state['tickets'])} for {result} · ${state['total']}."
+        elif callback == show.reset:
+            bookings.pop((tenant, name), None)
+            message = f"{name.title()} reset. All {CAPACITY} seats are free."
         updated = dict(next_state, revision=state["revision"] + 1)
         setattr(board, name, updated)
         hub.set_shared(models[tenant], board)
-        return JSONResponse({"state": updated})
+        return JSONResponse({"state": updated, "message": message})
 
     async def tree(request):
         return Response(tree_json(page("server" if request.url.path.startswith("/server/") else "browser")), media_type="application/json")
@@ -231,7 +299,7 @@ def create_app():
         default = "server" if request.url.path == "/server" else "browser"
         html = bootstrap(
             tree_url="/server/tree.json" if default == "server" else "/tree.json",
-            title="Python event handlers",
+            title="Box office · Spaday",
             packages=[package],
             layout="installed",
             lifecycle=Lifecycle(elements=("record-picker",)),
@@ -274,5 +342,5 @@ def create_app():
         routes.append(Route(f"/{asset}", serve_asset))
     app = Starlette(routes=routes, lifespan=lifespan)
     app.state.accounts = accounts
-    app.state.saved = saved
+    app.state.bookings = bookings
     return app

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from pyodide.ffi import create_proxy, to_js
 from pyscript import window
-from shared import DOM, EDITS, NAMES, Counter, resolve
+from shared import DOM, EDITS, SHOWS, Show, resolve
 
 
 async def invoke(callback, captured, signal):
@@ -30,14 +30,14 @@ def dispatch(name, event, state, args, signal=None):
         callback = resolve(None, method, DOM)
         if iscoroutinefunction(callback):
             target = event.currentTarget
-            captured = SimpleNamespace(currentTarget=target, value=target.value)
+            captured = SimpleNamespace(currentTarget=target, value=target.value, sold=state.sold)
             return asyncio.ensure_future(invoke(callback, captured, signal))
         return callback(event)
-    if scope not in (*NAMES, "local"):
-        raise ValueError("Unknown counter")
-    counter = Counter(scope, state.count, state.reserved)
-    resolve(counter, method, EDITS)(**args.to_py())
-    return to_js(counter.snapshot(), dict_converter=window.Object.fromEntries)
+    if scope not in (*SHOWS, "local"):
+        raise ValueError("Unknown show")
+    show = Show(scope, state.sold, state.tickets)
+    resolve(show, method, EDITS)(**args.to_py())
+    return to_js(show.snapshot(), dict_converter=window.Object.fromEntries)
 
 
 window.dispatchPython = create_proxy(dispatch)
