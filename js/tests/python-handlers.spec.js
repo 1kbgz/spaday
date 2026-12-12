@@ -184,6 +184,39 @@ test("Book waits for a prior edit and sends only declared arguments", async ({
   await expect(guest(page)).toHaveValue("new draft");
 });
 
+test("a double click submits one booking and keeps the receipt", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))("/server");
+  await addTicket(page);
+  await total(page, 1);
+  await guest(page).fill("Sam");
+  const pending = await hold(page, "book");
+  await page.locator("#matinee form button").dblclick();
+  await pending.request;
+  pending.release();
+  await expect(status(page)).toHaveText("Booked 1 ticket for Sam · $12.");
+});
+
+test("a rejection during a booking click cannot sell the restored order", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))("/server");
+  await addTicket(page);
+  await total(page, 1);
+  await guest(page).fill("Alex");
+  await tickets(page).fill("7");
+  await page.locator("#matinee form button").hover();
+  await page.mouse.down();
+  await expect(status(page)).toContainText("Restored 1 ticket");
+  await page.mouse.up();
+  await expect(status(page)).toContainText("Restored 1 ticket");
+  await expect(tickets(page)).toHaveValue("1");
+  await expect(guest(page)).toHaveValue("Alex");
+  await book(page);
+  await expect(status(page)).toHaveText("Booked 1 ticket for Alex · $12.");
+});
+
 test("a late response cannot write into a disposed or replacement mount", async ({
   pilot,
 }) => {
@@ -246,7 +279,9 @@ test.describe("main-thread Python", () => {
     await guest(page).fill("Alex");
     await field.fill("x");
     await book(page);
-    await expect(status(page)).toContainText("Check the ticket count");
+    await expect(status(page)).toContainText(
+      "Enter a whole number of tickets.",
+    );
     await expect(field).toHaveValue("2");
     await expect(guest(page)).toHaveValue("Alex");
     await expect(matinee.locator(".seats .sold")).toHaveCount(0);
@@ -273,6 +308,71 @@ test.describe("main-thread Python", () => {
     await expect(matinee.locator(".seats .sold")).toHaveCount(0);
     await expect(matinee.locator(".legend b")).toHaveText(["0", "0", "6"]);
   });
+
+  for (const path of ["/", "/server"]) {
+    test(`a reviewed rollback can be booked on the first click at ${path}`, async ({
+      pilot,
+    }) => {
+      const page = await (await pilot.session("North", true))(path);
+      const field = tickets(page);
+      await field.fill("4");
+      await field.press("Tab");
+      await guest(page).fill("Sam");
+      await book(page);
+      await expect(status(page)).toHaveText("Booked 4 tickets for Sam · $48.");
+
+      await guest(page).fill("Alex");
+      await field.fill("2");
+      await field.press("Tab");
+      await total(page, 2);
+      await field.fill("4");
+      await field.press("Tab");
+      await expect(status(page)).toContainText("only 2 seats are left");
+      await expect(field).toHaveValue("2");
+      await expect(page.locator("#matinee output")).toHaveText("$24");
+      await expect(page.locator("#matinee form button")).toHaveText(
+        "Book 2 tickets",
+      );
+      await book(page);
+      await expect(status(page)).toHaveText("Booked 2 tickets for Alex · $24.");
+    });
+
+    test(`retyping a count does not hide later edits at ${path}`, async ({
+      pilot,
+    }) => {
+      const north = await pilot.session("North", true);
+      const page = await north(path);
+      const field = tickets(page);
+      await field.fill("2");
+      await field.press("Tab");
+      await total(page, 2);
+      await field.click();
+      await field.press("2");
+      await field.press("Tab");
+      await addTicket(page);
+      await addTicket(page);
+      await total(page, 4);
+      await expect(field).toHaveValue("4");
+      await expect(page.locator("#matinee output")).toHaveText("$48");
+
+      const peer = await north("/server");
+      await field.click();
+      await field.press("4");
+      await addTicket(peer);
+      await total(page, 5);
+      await expect(field).toHaveValue("4");
+      await field.press("Tab");
+      await expect(field).toHaveValue("5");
+      await expect(status(page)).toContainText("order changed");
+
+      await guest(page).fill("Alex");
+      await field.fill("3");
+      await field.dispatchEvent("blur");
+      await expect(field).toHaveValue("3");
+      await book(page);
+      await expect(status(page)).toHaveText("Booked 3 tickets for Alex · $36.");
+    });
+  }
 
   test("two tabs can add the last seat only once", async ({ pilot }) => {
     const north = await pilot.session("North", true);

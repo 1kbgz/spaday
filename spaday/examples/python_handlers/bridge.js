@@ -7,6 +7,10 @@ function showView(section, view) {
   const name = section.id;
   const input = section.querySelector("[name=tickets]");
   const guest = section.querySelector("[name=guest]");
+  const book = section.querySelector("form button");
+  // Replacing the text node between mousedown and mouseup cancels the click in WebKit.
+  const bookLabel = document.createTextNode("Book tickets");
+  book.replaceChildren(bookLabel);
   const seats = [...section.querySelectorAll(".seats i")];
   const status = section.querySelector("[role=status]");
   const hint = section.querySelector(".hint");
@@ -17,6 +21,53 @@ function showView(section, view) {
     "input",
     () => {
       draft = true;
+      bookLabel.data = "Book tickets";
+    },
+    { signal },
+  );
+  // Retyping the same value fires input and blur without a change event.
+  input.addEventListener(
+    "blur",
+    () => {
+      if (!draft || document.activeElement === input) return;
+      draft = false;
+      view.pending.delete(input);
+      if (input.value !== String(displayed.tickets)) {
+        status.className = "error";
+        status.textContent = "The order changed while you were editing. Check the ticket count.";
+      }
+      render(displayed);
+    },
+    { signal },
+  );
+  // Reject only the click that changed the count on blur. A later click can book the restored count.
+  let press;
+  book.addEventListener(
+    "pointerdown",
+    () => {
+      press = { count: input.value, message: status.textContent };
+    },
+    { signal },
+  );
+  book.addEventListener(
+    "pointercancel",
+    () => {
+      press = undefined;
+    },
+    { signal },
+  );
+  book.addEventListener(
+    "click",
+    (event) => {
+      if (event.detail && press && press.count !== input.value) {
+        event.preventDefault();
+        if (status.className !== "error" || status.textContent === press.message) {
+          status.className = "error";
+          status.textContent = "The order changed. Check the ticket count before booking.";
+        }
+        input.focus();
+      }
+      press = undefined;
     },
     { signal },
   );
@@ -50,19 +101,24 @@ function showView(section, view) {
     seats.forEach((seat, index) => {
       seat.className = index < sold ? "sold" : index < sold + tickets ? "selected" : "";
     });
-    if (!draft) input.value = tickets;
     input.disabled = limit === 0;
     section.querySelector(".stepper button:first-child").disabled = tickets <= 0;
     section.querySelector(".stepper button:last-child").disabled = remaining <= 0;
-    section.querySelector("form button").disabled = limit === 0;
+    book.disabled = limit === 0;
     hint.classList.toggle("full", limit === 0);
-    if (!draft)
+    if (!draft) {
+      input.value = tickets;
+      bookLabel.data =
+        tickets > 0 && remaining >= 0
+          ? "Book " + tickets + (tickets === 1 ? " ticket" : " tickets")
+          : "Book tickets";
       store.set(
         name + "Hint",
         limit
           ? "Choose 0 to " + limit + " tickets."
           : "Sold out. Reset this show or choose the other time.",
       );
+    }
   }
 
   function accept(state) {
@@ -139,17 +195,12 @@ function showView(section, view) {
   }
 
   return (binding, event, args) => {
+    if (binding.name === name + ".book" && queue.some((item) => item.handler === binding.name))
+      return;
     if (event.currentTarget === input) {
       draft = false;
       view.pending.delete(input);
       store.set(name + "Hint", "");
-    }
-    // A click on Book can blur an invalid draft and restore the old count before submit.
-    if (binding.name === name + ".book" && input.hasAttribute("aria-invalid")) {
-      input.removeAttribute("aria-invalid");
-      status.textContent += " Check the ticket count before booking again.";
-      input.focus();
-      return;
     }
     for (const el of section.querySelectorAll("[aria-invalid]")) el.removeAttribute("aria-invalid");
     if (binding.run === "browser") {

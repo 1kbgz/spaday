@@ -42,7 +42,7 @@ Run `python -m spaday.examples.python_handlers` and open the North editor link p
 in the terminal. Each theatre has a matinee and an evening show, each with six seats.
 
 1. Type `2` in **Tickets** and press Tab. Two seats turn purple and the total becomes $24.
-1. Select **Use sample name** or type a guest name, then **Book tickets**. Those seats
+1. Select **Use sample name** or type a guest name, then **Book 2 tickets**. Those seats
    turn dark and the order clears. Four seats are still free.
 1. Try to order five more. The preview tells you how many fit. When you leave the field,
    the server rejects the edit and restores the previous order. **Reset show** clears
