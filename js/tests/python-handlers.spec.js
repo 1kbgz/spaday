@@ -169,15 +169,16 @@ test("Book waits for a prior edit and sends only declared arguments", async ({
     extra.name = "tenant";
     input.form.append(extra);
   });
-  const pending = await hold(page, "add_ticket");
+  const pending = await hold(page, "set_tickets");
   const submitted = page.waitForRequest("**/command/matinee.book");
-  await addTicket(page);
+  await tickets(page).fill("2");
+  await tickets(page).blur();
   await pending.request;
   await book(page);
   await guest(page).fill("new draft");
   pending.release();
   expect((await submitted).postDataJSON()).toEqual({
-    args: { guest: "Alex" },
+    args: { guest: "Alex", tickets: "2" },
     revision: 2,
   });
   await expect(status(page)).toHaveText("Booked 2 tickets for Alex · $24.");
@@ -197,6 +198,37 @@ test("a double click submits one booking and keeps the receipt", async ({
   pending.release();
   await expect(status(page)).toHaveText("Booked 1 ticket for Sam · $12.");
 });
+
+for (const action of ["book", "reset"]) {
+  test(`a pending ${action} protects the order and its confirmation`, async ({
+    pilot,
+  }) => {
+    const page = await (await pilot.session("North"))("/server");
+    await addTicket(page);
+    await total(page, 1);
+    await guest(page).fill("Alex");
+    const pending = await hold(page, action);
+    const matinee = page.locator("#matinee");
+    if (action === "book") await book(page);
+    else await matinee.locator(".reset").click();
+    await pending.request;
+    await expect(tickets(page)).toBeDisabled();
+    await expect(matinee.locator(".reset")).toBeDisabled();
+    const plus = matinee.locator(".stepper button").last();
+    await expect(plus).toBeDisabled();
+    await plus.evaluate((button) => button.click());
+    await guest(page).fill("Next guest");
+    await page.locator("#evening .stepper button").last().click();
+    await expect(page.locator("#evening [name=tickets]")).toHaveValue("1");
+    pending.release();
+    await expect(status(page)).toContainText(
+      action === "book" ? "Booked 1 ticket" : "Matinee reset",
+    );
+    await expect(guest(page)).toHaveValue("Next guest");
+    await expect(plus).toBeEnabled();
+    await total(page, 0);
+  });
+}
 
 test("a rejection during a booking click cannot sell the restored order", async ({
   pilot,
@@ -253,7 +285,87 @@ test("a late response cannot write into a disposed or replacement mount", async 
     if (old.querySelector("[role=status]").textContent === "stale")
       throw Error("updated disposed view");
   });
-  await expect(status(page)).toHaveText("");
+  await expect(status(page)).toContainText("No sale was recorded");
+});
+
+test("disposing a remount while checking a receipt leaves its status untouched", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))("/server");
+  await page.evaluate(() => {
+    sessionStorage.setItem(
+      "booking." + view.store.get("generation") + ".matinee",
+      "unresolved",
+    );
+  });
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/outcome/matinee", async (route) => {
+    await gate;
+    await route.abort();
+  });
+  const pending = page.waitForRequest("**/outcome/matinee");
+  await page.reload();
+  await pending;
+  await page.evaluate(() => {
+    window.oldStatus = document.querySelector("#matinee [role=status]");
+    view.dispose();
+  });
+  release();
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
+  );
+  expect(await page.evaluate(() => oldStatus.textContent)).toBe("");
+});
+
+test("a lost response recovers the receipt after reload without resending the sale", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))("/server");
+  await addTicket(page);
+  await total(page, 1);
+  await guest(page).fill("Alex");
+  let attempts = 0;
+  await page.route("**/command/matinee.book", async (route) => {
+    attempts++;
+    const response = await route.fetch();
+    expect(response.ok()).toBeTruthy();
+    await route.abort();
+  });
+  await page.route("**/outcome/matinee", (route) => route.abort(), {
+    times: 1,
+  });
+  await book(page);
+  await expect(status(page)).toContainText("Reconnect and reload");
+  await expect(page.locator("#matinee")).toHaveJSProperty("inert", true);
+  await page.reload();
+  await expect(status(page)).toHaveText("Booked 1 ticket for Alex · $12.");
+  await expect(page.locator("#matinee .seats .sold")).toHaveCount(1);
+  expect(attempts).toBe(1);
+});
+
+test("requestSubmit confirms the typed quantity and never books an unseen server increment", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))("/server");
+  await guest(page).fill("Alex");
+  await tickets(page).fill("2");
+  await page.locator("#matinee form").evaluate((form) => form.requestSubmit());
+  await expect(status(page)).toHaveText("Booked 2 tickets for Alex · $24.");
+  await addTicket(page);
+  await total(page, 1);
+  await guest(page).fill("Sam");
+  const pending = await hold(page, "add_ticket");
+  await addTicket(page);
+  await pending.request;
+  await guest(page).press("Enter");
+  pending.release();
+  await expect(status(page)).toContainText("order changed");
+  await expect(tickets(page)).toHaveValue("2");
+  await expect(guest(page)).toHaveValue("Sam");
+  await expect(page.locator("#matinee .seats .sold")).toHaveCount(2);
 });
 
 test.describe("main-thread Python", () => {
@@ -262,6 +374,62 @@ test.describe("main-thread Python", () => {
     "Requires the public PyScript runtime",
   );
   test.setTimeout(90000);
+
+  test("acknowledging the visible preview keeps the next draft valid", async ({
+    pilot,
+  }) => {
+    const page = await (await pilot.session("North", true))();
+    const pending = await hold(page, "set_tickets");
+    await tickets(page).fill("2");
+    await tickets(page).press("Tab");
+    await pending.request;
+    await tickets(page).fill("4");
+    pending.release();
+    await expect(status(page)).toHaveText("");
+    await tickets(page).press("Tab");
+    await total(page, 4);
+    await expect(status(page)).toHaveText("");
+  });
+
+  test("a new sample name survives a pending booking even when it matches the original", async ({
+    pilot,
+  }) => {
+    const page = await (await pilot.session("North", true))();
+    await addTicket(page);
+    await total(page, 1);
+    await guest(page).fill("Sam Lee");
+    const pending = await hold(page, "book");
+    await book(page);
+    await pending.request;
+    await page.locator("#matinee record-picker button").click();
+    pending.release();
+    await expect(status(page)).toContainText("Booked 1 ticket");
+    await expect(guest(page)).toHaveValue("Sam Lee");
+  });
+
+  test("composition defers preview and submit until the final input", async ({
+    pilot,
+  }) => {
+    const page = await (await pilot.session("North", true))();
+    const field = tickets(page);
+    await guest(page).fill("Alex");
+    await field.focus();
+    await field.dispatchEvent("compositionstart");
+    await field.fill("x");
+    await page
+      .locator("#matinee form")
+      .evaluate((form) => form.requestSubmit());
+    await expect(status(page)).toHaveText("");
+    await expect(page.locator("#matinee .hint")).toHaveText("");
+    await field.fill("2");
+    await field.dispatchEvent("compositionend");
+    await expect(page.locator("#matinee .hint")).toContainText(
+      "2 tickets for $24",
+    );
+    await field.press("Tab");
+    await guest(page).press("Enter");
+    await expect(status(page)).toHaveText("Booked 2 tickets for Alex · $24.");
+  });
 
   test("the box office explains the limit before blur and can reopen a sold-out show", async ({
     pilot,

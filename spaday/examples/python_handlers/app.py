@@ -6,7 +6,7 @@ from json import JSONDecodeError
 from pathlib import Path
 from secrets import token_urlsafe
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError
 from starlette.applications import Starlette
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount as StaticMount, Route, WebSocketRoute
@@ -18,22 +18,54 @@ from spaday.bootstrap import bootstrap, bundles_dir, tree_json
 from spaday.examples.record_picker.picker import RecordPicker, package
 
 from .bindings import Mount
-from .shared import CAPACITY, DOM, EDITS, PRICE, SHOWS, Show, limit_message, preview, resolve, select_guest, tickets_text
+from .shared import CAPACITY, DOM, EDITS, PRICE, RELATIVE, SHOWS, Show, TicketCount, limit_message, preview, resolve, select_guest, tickets_text
 
 ROOT = Path(__file__).parent
 COOKIE = "spaday_box_office"
 
 
+class Booking(BaseModel, extra="forbid", str_strip_whitespace=True):
+    tickets: TicketCount = Field(gt=0)
+    guest: str = Field(min_length=1)
+
+
+class Reject(Exception):
+    def __init__(self, **fields):
+        self.issues = [{"path": [field], "code": "rejected", "message": message} for field, message in fields.items()]
+
+
+def validate_order(show):
+    if show.sold + show.tickets > CAPACITY:
+        raise Reject(tickets=limit_message(show.tickets, CAPACITY - show.sold))
+
+
+def issues_for(error):
+    if isinstance(error, Reject):
+        return error.issues
+    issues = []
+    for issue in error.errors():
+        path = list(issue["loc"]) or ["tickets"]
+        if path == ["guest"]:
+            message = "Enter the guest’s name or use the sample name."
+        elif issue["type"] == "greater_than":
+            message = "Choose at least one ticket before booking."
+        elif issue["type"] == "greater_than_equal":
+            message = "This order is already empty. Add a ticket with +."
+        else:
+            message = "Enter a whole number of tickets."
+        issues.append({"path": path, "code": issue["type"], "message": message})
+    return issues
+
+
 class HostShow(Show):
-    async def book(self, guest):
-        if not self.tickets:
-            raise ValueError("Choose at least one ticket before booking.")
-        if not guest.strip():
-            raise ValueError("Enter the guest’s name or use the sample name.")
-        await asyncio.sleep(0.15)  # Stand in for asynchronous storage.
-        self.sold += self.tickets
+    async def book(self, guest, tickets):
+        order = Booking(guest=guest, tickets=tickets)
+        if order.tickets != self.tickets:
+            raise Reject(tickets="The order changed. Check the ticket count before booking.")
+        await asyncio.sleep(0.15)  # Simulate a read-only availability check.
+        self.sold += order.tickets
         self.tickets = 0
-        return guest.strip()
+        return order.guest
 
     def reset(self):
         self.sold = self.tickets = 0
@@ -53,6 +85,7 @@ class Session:
     write: bool
     generation: str = data_field(default_factory=token_urlsafe)
     sockets: set = data_field(default_factory=set)
+    receipts: dict = data_field(default_factory=dict)
 
 
 def controls(mount, show):
@@ -60,7 +93,7 @@ def controls(mount, show):
     tickets = (
         mount("input", name="tickets", inputmode="numeric", autocomplete="off", **{"aria-label": "Tickets", "aria-describedby": f"{name}-hint"})
         .on("focus", SetField(f"{name}Hint", ""))
-        .on("input", preview, run="browser")
+        .on("input", preview, run="browser", concurrency="latest")
         .on("change", show.set_tickets)
     )
     return element(
@@ -100,14 +133,14 @@ def controls(mount, show):
             element("button", "Book tickets", type="submit"),
         ).on("submit", show.book, run="server", prevent_default=True),
         element("p", role="status"),
-        mount("button", "Reset show", class_="reset").on("click", show.reset, run="server"),
+        mount("button", "Reset show", class_="reset").on("click", show.reset, run="server", concurrency="exclusive"),
         id=name,
     )
 
 
 def page(default):
-    shows = [HostShow(name) for name in SHOWS]
-    local = Show("local")
+    shows = [HostShow(name=name) for name in SHOWS]
+    local = Show(name="local")
 
     def handlers(methods):
         return {method.__get__(show): f"{show.name}.{method.__name__}" for show in shows for method in methods}
@@ -175,7 +208,7 @@ def create_app():
     boards = {}
     models = {}
     for tenant in ("North", "South"):
-        boards[tenant] = Board(**{name: dict(Show(name).snapshot(), revision=0) for name in SHOWS})
+        boards[tenant] = Board(**{name: dict(Show(name=name).snapshot(), revision=0) for name in SHOWS})
         models[tenant] = hub.share(boards[tenant])
         # All sockets are observers. Only a validated host command can change the board.
         hub.subscribe(tenant, models[tenant])
@@ -243,7 +276,7 @@ def create_app():
             return JSONResponse({"message": "Unknown show"}, 404)
         board = boards[tenant]
         state = getattr(board, name)
-        show = HostShow(name, state["sold"], state["tickets"])
+        show = HostShow(name=name, sold=state["sold"], tickets=state["tickets"])
         try:
             callback = resolve(show, method, COMMANDS)
         except ValueError:
@@ -252,35 +285,50 @@ def create_app():
         if not isinstance(args, dict) or set(args) != set(signature(callback).parameters) or not all(isinstance(v, str) for v in args.values()):
             return JSONResponse({"message": "Invalid arguments"}, 422)
 
-        def reject(message, fields, status=422):
-            return JSONResponse({"message": message, "fields": fields, "state": getattr(board, name)}, status)
+        def reject(message, fields=(), status=422, issues=()):
+            return JSONResponse({"message": message, "fields": fields, "issues": issues, "state": getattr(board, name)}, status)
 
-        # Relative edits can use current inventory. An absolute quantity or sale needs the revision the clerk saw.
         conflict = "Another tab changed this order. Check the ticket count and try again."
-        if method not in ("add_ticket", "remove_ticket") and body["revision"] != state["revision"]:
-            return reject(conflict, [], 409)
+        if callback.__func__ not in RELATIVE and body["revision"] != state["revision"]:
+            return reject(conflict, status=409)
+        booking_id = request.headers.get("x-booking-id")
+        if callback == show.book:
+            if not booking_id or len(booking_id) > 64:
+                return reject("Missing or invalid booking ID.")
+            if booking_id in session.receipts:
+                return reject("This booking ID was already used.", status=409)
+
         try:
             result = callback(**args)
             if isawaitable(result):
                 result = await result
-        except ValueError as error:
-            return reject(str(error), list(args))
-        if current(request) is not session:
+            # Revalidate fresh fields. Validating an existing model can skip assignment errors.
+            candidate = Show.model_validate(dict(show))
+            validation = validate_order(candidate)
+            if isawaitable(validation):
+                await validation
+        except (ValidationError, Reject) as error:
+            issues = issues_for(error)
+            message = issues[0]["message"]
+            fields = [issue["path"][0] for issue in issues]
+            if "tickets" in fields:
+                message += f" Restored {tickets_text(state['tickets'])}."
+                fields.extend(["remaining", "total"])
+            return reject(message, fields, issues=issues)
+
+        # No await between the final checks and publication on this single host loop.
+        if current(request) is not session or not session.write or session.tenant != tenant:
             return JSONResponse({"message": "Session changed"}, 409)
         if getattr(board, name) is not state:
-            return reject(conflict, [], 409)
-
-        next_state = show.snapshot()
-        if show.tickets < 0:
-            return reject("This order is already empty. Add a ticket with +.", ["tickets"])
-        if next_state["remaining"] < 0:
-            message = limit_message(show.tickets, CAPACITY - show.sold)
-            return reject(f"{message} Restored {tickets_text(state['tickets'])}.", ["tickets", "remaining", "total"])
-
+            return reject(conflict, status=409)
+        if callback == show.book and booking_id in session.receipts:
+            return reject("This booking was already resolved.", status=409)
+        next_state = candidate.snapshot()
         message = ""
         if callback == show.book:
             bookings.setdefault((tenant, name), []).append((result, state["tickets"]))
             message = f"Booked {tickets_text(state['tickets'])} for {result} · ${state['total']}."
+            session.receipts[booking_id] = (name, message)
         elif callback == show.reset:
             bookings.pop((tenant, name), None)
             message = f"{name.title()} reset. All {CAPACITY} seats are free."
@@ -288,6 +336,22 @@ def create_app():
         setattr(board, name, updated)
         hub.set_shared(models[tenant], board)
         return JSONResponse({"state": updated, "message": message})
+
+    async def outcome(request):
+        session = current(request)
+        if not session or not session.write or not same_origin(request):
+            return JSONResponse({"message": "Editor access required"}, 403)
+        if request.headers.get("x-generation") != session.generation:
+            return JSONResponse({"message": "Session changed"}, 409)
+        name = request.path_params["name"]
+        booking_id = request.headers.get("x-booking-id")
+        if name not in SHOWS or not booking_id or len(booking_id) > 64:
+            return JSONResponse({"message": "Unknown booking"}, 400)
+        # If the original request is delayed, close the ID before reporting no sale.
+        receipt = session.receipts.setdefault(booking_id, None)
+        booked = receipt is not None and receipt[0] == name
+        message = receipt[1] if booked else "No sale was recorded. Review the order before booking."
+        return JSONResponse({"state": getattr(boards[session.tenant], name), "message": message, "booked": booked})
 
     async def tree(request):
         return Response(tree_json(page("server" if request.url.path.startswith("/server/") else "browser")), media_type="application/json")
@@ -308,7 +372,7 @@ def create_app():
             scripts=["/bridge.js"],
             stylesheets=["/example.css"],
             head="""<script type="module" src="https://pyscript.net/releases/2026.7.2/core.js"></script>
-<script type="py" src="/browser.py" config='{"files":{"/shared.py":"./shared.py"}}'></script>""",
+<script type="py" src="/browser.py" config='{"packages":["pydantic"],"files":{"/shared.py":"./shared.py"}}'></script>""",
         )
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
@@ -330,6 +394,7 @@ def create_app():
         Route("/login/{token}", login),
         Route("/identity", identity),
         WebSocketRoute("/ws", socket),
+        Route("/outcome/{name}", outcome, methods=["POST"]),
         Route("/command/{handler}", command, methods=["POST"]),
         StaticMount("/js", StaticFiles(directory=bundles_dir("installed"))),
         StaticMount("/components/record-picker", StaticFiles(directory=package.assets_dir)),

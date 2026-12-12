@@ -54,20 +54,30 @@ the [bindings](./python_handlers/app.py) for the two pages.
 
 ```python
 mount("button", "+").on("click", show.add_ticket)
-mount("input", name="tickets").on("input", preview, run="browser").on("change", show.set_tickets)
+mount("input", name="tickets").on("input", preview, run="browser", concurrency="latest").on("change", show.set_tickets)
 mount("form", ...).on("submit", show.book, run="server", prevent_default=True)
 ```
 
 The mount sets the default. `run=` overrides it for one event. Browser Python previews
 edits with the [shared methods](./python_handlers/shared.py). Server Python waits for
-confirmation. The server checks the seat limit and publishes accepted changes through
-transports. A rejected edit cancels later actions queued for that show. The other show
-and unsent guest names keep their values. A booking waits for earlier edits and stops
-if a change from another tab makes its preview stale.
+confirmation. The sample name picker uses the live DOM event. The async price preview
+captures the text and the number of sold seats before it starts. Only the latest
+preview can update the hint.
+
+The server validates the proposed show with Pydantic, checks availability and publishes
+accepted changes through transports. Adding or removing one ticket uses the current
+order. Setting a quantity, booking and resetting require the expected revision. A rejected
+edit cancels dependent actions for that show. The other show and unsent guest names
+keep their values.
+
+Booking and resetting lock the order controls until the server responds. The guest
+field stays editable. A sale must match the submitted quantity. If the connection
+drops, the tab checks the booking ID with the server. Reload in the same tab and
+session to check an unresolved booking. The example stores receipts in memory.
 
 **How to test this demo** includes two local practice orders that work offline after
-startup. Both pages load PyScript from the network for the async price preview and
-the sample guest picker. Shared commands require the host and never retry automatically.
+startup. Both pages load PyScript and Pydantic from the network for the async price
+preview and the sample guest picker. Shared commands require the host and never retry automatically.
 
 Logging in again ends the previous session in that browser profile. Use separate profiles
 for the North viewer and South editor. Sessions last one hour. Restarting the server

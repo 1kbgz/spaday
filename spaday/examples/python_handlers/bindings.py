@@ -1,7 +1,7 @@
 """Event-scoped bindings for the example. Spaday still receives ordinary Actions."""
 
 import json
-from inspect import signature
+from inspect import iscoroutinefunction, signature
 
 from spaday import NamedJs, element
 from spaday.actions import Action
@@ -31,7 +31,9 @@ class Binding(Component):
     def to_node(self):
         return self.component.to_node()
 
-    def on(self, event, handler, *, run=None, prevent_default=False, **options):
+    def on(self, event, handler, *, run=None, prevent_default=False, concurrency=None, **options):
+        if prevent_default and options.get("passive"):
+            raise ValueError("A passive listener cannot prevent the default action")
         if isinstance(handler, Action):
             if self.events.pop(event, None):
                 self.component.attr("data-python", json.dumps(self.events) if self.events else None)
@@ -44,6 +46,14 @@ class Binding(Component):
             label = getattr(handler, "__qualname__", type(handler).__name__)
             raise ValueError(f"{self.tag}.{event}: {label} is {reason}")
         params = list(signature(handler).parameters) if "." in name else []
-        self.events[event] = {"name": name, "run": target, "prevent": prevent_default, "params": params}
+        if concurrency is None:
+            concurrency = "latest" if event == "input" and "." not in name else "exclusive" if event == "submit" else "queue"
+        if concurrency not in ("queue", "exclusive", "latest"):
+            raise ValueError(f"Unknown concurrency policy: {concurrency}")
+        if concurrency == "latest" and (event != "input" or target != "browser" or "." in name):
+            raise ValueError("Only browser input previews can use latest")
+        if target == "browser" and iscoroutinefunction(handler) and concurrency != "latest":
+            raise ValueError("Async browser handlers need a captured preview input")
+        self.events[event] = {"name": name, "run": target, "prevent": prevent_default, "params": params, "concurrency": concurrency}
         self.component.attr("data-python", json.dumps(self.events)).on(event, NamedJs("python"), **options)
         return self

@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 
 import pytest
 from starlette.testclient import TestClient
@@ -13,7 +14,7 @@ from spaday.examples.python_handlers.shared import Show, resolve
 
 @pytest.mark.parametrize("target", ["browser", "server"])
 def test_handler_placement(target):
-    show = HostShow("matinee")
+    show = HostShow(name="matinee")
     handlers = {show.add_ticket: "matinee.add_ticket"}
     single = Mount(**{target: handlers})
     mixed = Mount(browser=handlers, server=handlers, default=target)
@@ -28,21 +29,21 @@ def test_handler_placement(target):
 
 
 def test_no_implicit_fallback_or_unregistered_receiver():
-    show = HostShow("matinee")
+    show = HostShow(name="matinee")
     mount = Mount(browser={show.add_ticket: "matinee"}, server={show.book: "matinee.book"})
     with pytest.raises(ValueError, match="button.click.*Show.add_ticket.*ambiguous"):
         mount("button").on("click", show.add_ticket)
     with pytest.raises(ValueError, match="form.submit.*HostShow.book.*browser"):
         mount("form").on("submit", show.book, run="browser")
     with pytest.raises(ValueError, match="button.click.*Show.add_ticket.*browser"):
-        mount("button").on("click", HostShow("matinee").add_ticket, run="browser")
+        mount("button").on("click", HostShow(name="matinee").add_ticket, run="browser")
 
 
 def test_resolver_calls_only_registered_methods_on_the_selected_receiver():
     def double(self):
         self.tickets *= 2
 
-    show = Show("evening", tickets=1)
+    show = Show(name="evening", tickets=1)
     resolve(show, "double", (double,))()
     assert show.tickets == 2
     with pytest.raises(ValueError, match="Unknown handler"):
@@ -64,7 +65,7 @@ def login(client, tenant="North", write=True):
 
 
 def command(client, method="matinee.add_ticket", revision=0, **args):
-    return client.post("/command/" + method, json={"args": args, "revision": revision})
+    return client.post("/command/" + method, headers={"X-Booking-ID": str(uuid4())}, json={"args": args, "revision": revision})
 
 
 def test_commands_use_the_authenticated_board_and_declared_arguments(client):
@@ -73,7 +74,7 @@ def test_commands_use_the_authenticated_board_and_declared_arguments(client):
         pass
     login(client, write=False)
     assert command(client).status_code == 403
-    assert command(client, "matinee.book", guest="Sam").status_code == 403
+    assert command(client, "matinee.book", guest="Sam", tickets="1").status_code == 403
     login(client)
     assert client.get("/app.py").status_code == 404
     assert command(client, "matinee.unknown").status_code == 404
@@ -85,12 +86,12 @@ def test_commands_use_the_authenticated_board_and_declared_arguments(client):
     for body in ({}, {"guest": " "}, {"guest": 123}, {"guest": "Sam", "tickets": 5}):
         assert command(client, "matinee.book", 1, **body).status_code == 422
     assert not client.app.state.bookings
-    assert command(client, "matinee.book", guest="Sam").status_code == 409
-    assert command(client, "matinee.book", 1, guest="Sam").status_code == 200
+    assert command(client, "matinee.book", guest="Sam", tickets="1").status_code == 409
+    assert command(client, "matinee.book", 1, guest="Sam", tickets="1").status_code == 200
     login(client, "South")
-    assert command(client, "matinee.book", guest="Sam").status_code == 422
+    assert command(client, "matinee.book", guest="Sam", tickets="1").status_code == 422
     assert command(client, "matinee.set_tickets", tickets="3").status_code == 200
-    assert command(client, "matinee.book", 1, guest="Sam").status_code == 200
+    assert command(client, "matinee.book", 1, guest="Sam", tickets="3").status_code == 200
     assert client.app.state.bookings == {("North", "matinee"): [("Sam", 1)], ("South", "matinee"): [("Sam", 3)]}
 
 
@@ -135,7 +136,7 @@ def test_limit_failure_restores_the_whole_order_and_preserves_the_other_show(cli
     assert set(second.json()["fields"]) == {"tickets", "remaining", "total"}
     assert command(client, "matinee.set_tickets", 2, tickets="7").json()["state"] == first
     assert command(client, "matinee.remove_ticket", 2).json()["state"]["remaining"] == 1
-    assert command(client, "evening.book", 1, guest="Sam").status_code == 200
+    assert command(client, "evening.book", 1, guest="Sam", tickets="1").status_code == 200
     assert client.app.state.bookings == {("North", "evening"): [("Sam", 1)]}
 
 
@@ -144,10 +145,79 @@ def test_booking_and_reset_are_scoped_to_the_show(client):
     assert command(client, "matinee.remove_ticket").status_code == 422
     for name in ("matinee", "evening"):
         assert command(client, f"{name}.set_tickets", tickets="6").status_code == 200
-        result = command(client, f"{name}.book", 1, guest="Alex").json()
+        result = command(client, f"{name}.book", 1, guest="Alex", tickets="6").json()
         assert result["state"] == {"revision": 2, "tickets": 0, "sold": 6, "remaining": 0, "total": 0}
-        assert command(client, f"{name}.book", 1, guest="Alex").status_code == 409
+        assert command(client, f"{name}.book", 1, guest="Alex", tickets="6").status_code == 409
         assert command(client, f"{name}.add_ticket", 2).status_code == 422
     assert command(client, "matinee.reset", 1).status_code == 409
     assert command(client, "matinee.reset", 2).json()["state"]["remaining"] == 6
     assert client.app.state.bookings == {("North", "evening"): [("Alex", 6)]}
+
+
+def test_booking_validates_both_fields_without_leaking_guest_input(client):
+    login(client)
+    command(client)
+    result = command(client, "matinee.book", 1, guest=" ", tickets="1.5")
+    assert result.status_code == 422
+    assert [issue["path"] for issue in result.json()["issues"]] == [["tickets"], ["guest"]]
+    assert all(set(issue) == {"path", "code", "message"} for issue in result.json()["issues"])
+    mismatch = command(client, "matinee.book", 1, guest="Alex", tickets="2")
+    assert mismatch.status_code == 422
+    assert mismatch.json()["state"]["tickets"] == 1
+    assert not client.app.state.bookings
+
+
+def test_receipt_is_private_and_outcome_closes_a_delayed_booking(client):
+    login(client)
+    command(client)
+    payload = {"args": {"tickets": "1", "guest": "Sam"}, "revision": 1}
+    headers = {"X-Booking-ID": "first"}
+    assert client.post("/command/matinee.book", json=payload, headers=headers).status_code == 200
+    receipt = client.post("/outcome/matinee", headers=headers).json()
+    assert receipt["booked"] and "Sam" in receipt["message"]
+    assert command(client, revision=2).status_code == 200
+    payload["revision"] = 3
+    payload["args"]["guest"] = "Alex"
+    assert client.post("/command/matinee.book", json=payload, headers=headers).status_code == 409
+    login(client)
+    assert not client.post("/outcome/matinee", headers=headers).json()["booked"]
+    assert client.post("/command/matinee.book", json=payload, headers=headers).status_code == 409
+    assert client.app.state.bookings == {("North", "matinee"): [("Sam", 1)]}
+
+
+def test_passive_listener_cannot_cancel_submit():
+    show = HostShow(name="matinee")
+    mount = Mount(server={show.book: "matinee.book"})
+    with pytest.raises(ValueError, match="passive"):
+        mount("form").on("submit", show.book, passive=True, prevent_default=True)
+
+
+def test_peer_reset_during_async_validation_prevents_a_stale_commit(client, monkeypatch):
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from spaday.examples.python_handlers import app
+
+    started = Event()
+    release = Event()
+    validate = app.validate_order
+
+    async def hold_sale(show):
+        if show.sold:
+            started.set()
+            assert await asyncio.to_thread(release.wait, 5)
+        validate(show)
+
+    monkeypatch.setattr(app, "validate_order", hold_sale)
+    login(client)
+    command(client)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        sale = executor.submit(command, client, "matinee.book", 1, guest="Alex", tickets="1")
+        try:
+            assert started.wait(5)
+            assert command(client, "matinee.reset", 1).status_code == 200
+        finally:
+            release.set()
+        assert sale.result().status_code == 409
+    assert not client.app.state.bookings
