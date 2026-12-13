@@ -89,6 +89,9 @@ celerybeat.pid
 # Airspeed Velocity
 .asv
 
+# Benchmarks
+.benched/
+
 # Environments
 .env
 .venv
