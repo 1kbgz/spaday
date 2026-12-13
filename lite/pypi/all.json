@@ -5,19 +5,19 @@
         {
           "comment_text": "",
           "digests": {
-            "md5": "0819c77a18540b328ed4dc35ba497752",
-            "sha256": "8b21a1167f4add6178059eb7e39e8286f6ee71f33fd914e1a34a67c7c641ff54"
+            "md5": "6a1adb1f01520a75f4b1d833ed80f527",
+            "sha256": "a9d749072c9cbfe4f98aa31d2dfb46d966086d620797c2dd96fc833bb751bd8e"
           },
           "downloads": -1,
           "filename": "spaday-0.14.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
           "has_sig": false,
-          "md5_digest": "0819c77a18540b328ed4dc35ba497752",
+          "md5_digest": "6a1adb1f01520a75f4b1d833ed80f527",
           "packagetype": "bdist_wheel",
           "python_version": "py3",
           "requires_python": ">=3.10",
-          "size": 3752123,
-          "upload_time": "2026-12-12T00:19:26.111528Z",
-          "upload_time_iso_8601": "2026-12-12T00:19:26.111528Z",
+          "size": 3754861,
+          "upload_time": "2026-12-13T22:39:38.879568Z",
+          "upload_time_iso_8601": "2026-12-13T22:39:38.879568Z",
           "url": "./spaday-0.14.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
           "yanked": false,
           "yanked_reason": null
@@ -42,8 +42,8 @@
           "python_version": "py3",
           "requires_python": ">=3.11",
           "size": 182622,
-          "upload_time": "2026-12-12T00:19:26.787808Z",
-          "upload_time_iso_8601": "2026-12-12T00:19:26.787808Z",
+          "upload_time": "2026-12-13T22:39:39.653946Z",
+          "upload_time_iso_8601": "2026-12-13T22:39:39.653946Z",
           "url": "./spaday_lightweight_charts-0.2.1-py3-none-any.whl",
           "yanked": false,
           "yanked_reason": null
@@ -68,8 +68,8 @@
           "python_version": "py3",
           "requires_python": ">=3.11",
           "size": 966594,
-          "upload_time": "2026-12-12T00:19:26.787218Z",
-          "upload_time_iso_8601": "2026-12-12T00:19:26.787218Z",
+          "upload_time": "2026-12-13T22:39:39.652582Z",
+          "upload_time_iso_8601": "2026-12-13T22:39:39.652582Z",
           "url": "./spaday_webawesome-0.4.0-py3-none-any.whl",
           "yanked": false,
           "yanked_reason": null
@@ -94,8 +94,8 @@
           "python_version": "py3",
           "requires_python": ">=3.10",
           "size": 2441965,
-          "upload_time": "2026-12-12T00:19:27.106555Z",
-          "upload_time_iso_8601": "2026-12-12T00:19:27.106555Z",
+          "upload_time": "2026-12-13T22:39:39.989387Z",
+          "upload_time_iso_8601": "2026-12-13T22:39:39.989387Z",
           "url": "./transports-0.12.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
           "yanked": false,
           "yanked_reason": null
