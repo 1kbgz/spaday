@@ -28,6 +28,16 @@ def test_handler_placement(target):
     assert tree_json(mixed("button").on("click", action)) == tree_json(element("button").on("click", action))
 
 
+def test_binding_accepts_component_action_and_pilot_handler_keywords():
+    mount = Mount(server={})
+    action = SetField("n", 1)
+    expected = tree_json(element("button").on("click", action=action))
+    assert tree_json(mount("button").on("click", action=action)) == expected
+    assert tree_json(mount("button").on("click", handler=action)) == expected
+    with pytest.raises(TypeError, match="action"):
+        mount("button").on("click", action, handler=action)
+
+
 def test_no_implicit_fallback_or_unregistered_receiver():
     show = HostShow(name="matinee")
     mount = Mount(browser={show.add_ticket: "matinee"}, server={show.book: "matinee.book"})
@@ -221,3 +231,53 @@ def test_peer_reset_during_async_validation_prevents_a_stale_commit(client, monk
             release.set()
         assert sale.result().status_code == 409
     assert not client.app.state.bookings
+
+
+def test_adapter_is_opt_in_and_app_has_no_script_bridge(client):
+    from spaday.bootstrap import bootstrap
+    from spaday.examples.python_handlers import app
+    from spaday.python_handlers import runtime
+
+    assert not list(app.ROOT.glob("*.js"))
+    assert "python.js" not in bootstrap(layout="installed")
+    assert "pyscript" not in bootstrap(layout="installed", **runtime())
+    login(client)
+    html = client.get("/").text
+    assert "bridge.js" not in html
+    assert "/js/cdn/python.js" in html
+    assert "/js/cdn/spaday_browser.py" in html
+    assert client.get("/bridge.js").status_code == 404
+
+
+def test_resource_keys_and_endpoints_must_be_unambiguous():
+    mount = Mount(server={})
+    with pytest.raises(ValueError, match="command URL"):
+        mount.resource(element("div"), key="note", source="published")
+    mount.resource(element("div"), key="note", source="published", commands="/edit/")
+    with pytest.raises(ValueError, match="unique"):
+        mount.resource(element("div"), key="note")
+
+
+def test_snapshot_projects_the_same_labels_for_preview_and_rollback():
+    show = Show(name="matinee", sold=4, tickets=2)
+    view = show.snapshot()["view"]
+    assert view["book"] == "Book 2 tickets"
+    assert view["seats"] == ["sold"] * 4 + ["selected"] * 2
+    show.tickets = 4
+    preview = show.snapshot()["view"]
+    assert preview["available"] == 0
+    assert preview["book"] == "Book tickets"
+    assert preview["at_limit"]
+    show.tickets = 2
+    assert show.snapshot()["view"] == view
+
+
+def test_box_office_uses_inline_scoped_styles(client):
+    from spaday.examples.python_handlers.styles import BOX_OFFICE, PAGE
+
+    login(client)
+    html = client.get("/server").text
+    assert "example.css" not in html
+    assert PAGE in html and BOX_OFFICE in html
+    assert BOX_OFFICE.startswith("@scope (.box-office)")
+    assert "body{" not in BOX_OFFICE

@@ -46,18 +46,28 @@ class Show(BaseModel, extra="forbid"):
         self.tickets = count_adapter.validate_python(tickets)
 
     def snapshot(self):
+        limit = CAPACITY - self.sold
+        count = self.tickets
         return {
             "sold": self.sold,
             "tickets": self.tickets,
             "remaining": CAPACITY - self.sold - self.tickets,
-            "total": self.tickets * PRICE,
+            "total": count * PRICE,
+            "view": {
+                "seats": ["sold" if i < self.sold else "selected" if i < self.sold + count else "" for i in range(CAPACITY)],
+                "available": max(0, limit - count),
+                "full": not limit,
+                "at_limit": count >= limit,
+                "book": f"Book {tickets_text(count)}" if 0 < count <= limit else "Book tickets",
+                "hint": f"Choose 0 to {limit} tickets." if limit else "Sold out. Reset this show or choose the other time.",
+            },
         }
 
 
 def select_guest(event):
-    from pyodide.ffi import to_js
+    from pyodide.ffi import to_js  # ty: ignore[import-not-found]
 
-    from js import Event, Object
+    from js import Event, Object  # ty: ignore[missing-module-member]
 
     field = event.currentTarget.closest("section").querySelector("input[name=guest]")
     field.value = event.detail.id
@@ -65,12 +75,15 @@ def select_guest(event):
     field.focus()
 
 
-async def preview(value, sold):
-    tickets = count_adapter.validate_python(value)
+async def preview(value, state):
+    try:
+        tickets = count_adapter.validate_python(value)
+    except ValueError:
+        return "Enter a whole number of tickets."
     await asyncio.sleep(0.1)
-    limit = CAPACITY - sold
+    limit = CAPACITY - state["sold"]
     if tickets > limit:
-        raise ValueError(limit_message(tickets, limit))
+        return limit_message(tickets, limit)
     return f"{tickets_text(tickets)} for ${tickets * PRICE}. Press Enter or leave the field to update."
 
 

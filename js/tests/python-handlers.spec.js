@@ -11,7 +11,29 @@ const test = base.extend({
         `
 import json, socket, uvicorn
 from spaday.examples.python_handlers.app import create_app
+from spaday import element
+from spaday.bootstrap import bootstrap
+from spaday.python_handlers import Mount, runtime
+from starlette.responses import HTMLResponse
+from starlette.routing import Route
+
 app = create_app()
+
+async def notes(request):
+    def rename(title):
+        return title
+    mount = Mount(server={rename: "rename"})
+    editor = element("article",
+        mount("input", name="title").draft().on("change", rename),
+        element("output").bind("textContent", "note.title"),
+        element("aside").bind("textContent", "noteStatus.message"),
+    )
+    mount.resource(editor, key="note", source="published", commands="/edit/")
+    root = mount.page(element("div", editor))
+    return HTMLResponse(bootstrap(page=root, tree="inline", layout="installed", **runtime(),
+        store={"published": {"title": "Original", "revision": 3}}))
+
+app.routes.append(Route("/notes", notes))
 sock = socket.socket()
 sock.bind(("127.0.0.1", 0))
 print(json.dumps([f"http://127.0.0.1:{sock.getsockname()[1]}", {tenant if write else "Viewer": token for token, (tenant, write) in app.state.accounts.items()}]))
@@ -77,7 +99,7 @@ uvicorn.Server(uvicorn.Config(app, log_level="error")).run(sockets=[sock])
           return page;
         };
       }
-      await use({ login, session });
+      await use({ login, session, origin });
       expect(errors).toEqual([]);
     } finally {
       await Promise.all(contexts.map((c) => c.close()));
@@ -95,6 +117,24 @@ const tickets = (page) => page.locator("#matinee [name=tickets]");
 const guest = (page) => page.locator("#matinee [name=guest]");
 const book = (page) => page.locator("#matinee form button").click();
 
+// Firefox's fill() runs its own compositionstart/compositionend cycle.
+// Keep this composition open until the test explicitly ends or interrupts it.
+async function startComposition(field) {
+  await field.focus();
+  await field.dispatchEvent("compositionstart");
+  await field.evaluate((input) => {
+    input.value = "x";
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        isComposing: true,
+        data: "x",
+        inputType: "insertCompositionText",
+      }),
+    );
+  });
+}
+
 async function hold(page, handler) {
   const pattern = "**/command/matinee." + handler;
   let release;
@@ -109,6 +149,232 @@ async function hold(page, handler) {
   );
   return { request: page.waitForRequest(pattern), release };
 }
+
+test("box office styles stay inside the mount at desktop and mobile widths", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))("/server");
+  await page.evaluate(() => {
+    const host = document.createElement("form");
+    host.id = "host";
+    host.append(document.createElement("button"));
+    document.body.append(host);
+  });
+  const host = page.locator("#host");
+  const form = page.locator("#matinee form");
+  const submit = form.locator("button");
+  await expect(page.locator(".box-office")).toHaveCSS(
+    "box-sizing",
+    "border-box",
+  );
+  await expect(submit).toHaveCSS("background-color", "rgb(82, 70, 191)");
+  await expect(host.locator("button")).not.toHaveCSS(
+    "background-color",
+    "rgb(82, 70, 191)",
+  );
+  await expect(host).toHaveCSS("display", "block");
+  await expect(form).toHaveCSS("display", "flex");
+  await expect(form).toHaveCSS("flex-wrap", "nowrap");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(form).toHaveCSS("flex-wrap", "wrap");
+  await expect(host).toHaveCSS("flex-wrap", "nowrap");
+  await page
+    .locator(".box-office")
+    .evaluate((root) => root.style.setProperty("--spa-accent", "tomato"));
+  await expect(submit).toHaveCSS("background-color", "rgb(255, 99, 71)");
+  await expect(host.locator("button")).not.toHaveCSS(
+    "background-color",
+    "rgb(255, 99, 71)",
+  );
+});
+
+test("a server-only title editor uses its own fields and endpoint without PyScript", async ({
+  pilot,
+  page,
+}) => {
+  const requests = [];
+  page.on("request", (req) => requests.push(req.url()));
+  await page.route("**/edit/rename", (route) => {
+    const { args, revision } = route.request().postDataJSON();
+    expect(Object.keys(args)).toEqual(["title"]);
+    const ok = args.title !== "";
+    return route.fulfill({
+      status: ok ? 200 : 422,
+      json: ok
+        ? { state: { title: args.title, revision: revision + 1 } }
+        : {
+            state: { title: "Original", revision },
+            fields: ["title"],
+            message: "Title required",
+          },
+    });
+  });
+  await page.goto(pilot.origin + "/notes");
+  const title = page.getByRole("textbox");
+  await expect(title).toHaveValue("Original");
+  await title.fill("");
+  await title.blur();
+  await expect(page.locator("aside")).toHaveText("Title required");
+  await expect(title).toHaveValue("Original");
+  await expect(title).toHaveAttribute("aria-invalid", "true");
+  await title.fill("Revised");
+  await title.blur();
+  await expect(page.locator("output")).toHaveText("Revised");
+  await expect(title).not.toHaveAttribute("aria-invalid");
+  expect(
+    requests.filter((url) => /pyscript|spaday_browser|bridge\.js/.test(url)),
+  ).toEqual([]);
+});
+
+test("a server acknowledgement preserves text typed while the first edit was pending", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))("/server");
+  const field = tickets(page);
+  const pending = await hold(page, "set_tickets");
+  await field.fill("2");
+  await field.blur();
+  await pending.request;
+  await field.fill("4");
+  pending.release();
+  await total(page, 2);
+  await expect(field).toHaveValue("4");
+  await field.blur();
+  await total(page, 4);
+  await expect(status(page)).toHaveText("");
+});
+
+test("recovery deduplicates shared commands and stays locked until the last receipt", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))("/server");
+  await page.evaluate(async () => {
+    const tree = await (await fetch("/server/tree.json")).json();
+    const { root, store, dispose } = view;
+    const form = root.querySelector("#matinee form");
+    const event = JSON.parse(form.dataset.python);
+    const generation = store.get("generation");
+    for (const key of ["booking", "other"])
+      sessionStorage.setItem(key + "." + generation + ".matinee", key);
+    dispose();
+    const { mount } = await import("/js/cdn/index.js");
+    const next = mount(document.body, tree, store);
+    const group = next.querySelector("#matinee");
+    for (const storage of ["booking", "other"]) {
+      const duplicate = document.createElement("button");
+      event.submit.outcome.storage = storage;
+      duplicate.dataset.python = JSON.stringify(event);
+      group.append(duplicate);
+    }
+    window.checks = [];
+    const original = window.fetch;
+    window.fetch = async (url, init) => {
+      if (url !== "/outcome/matinee") return original(url, init);
+      checks.push(init.headers["X-Booking-ID"]);
+      if (checks.at(-1) === "other")
+        await new Promise((resolve) => {
+          window.releaseReceipt = resolve;
+        });
+      return original(url, init);
+    };
+    document.dispatchEvent(
+      new CustomEvent("spaday:ready", { detail: { root: next, store } }),
+    );
+  });
+  await page.waitForFunction(() => window.releaseReceipt !== undefined);
+  await expect(page.locator("#matinee")).toHaveJSProperty("inert", true);
+  expect(await page.evaluate(() => checks)).toEqual(["booking", "other"]);
+  await page.evaluate(() => releaseReceipt());
+  await expect(page.locator("#matinee")).toHaveJSProperty("inert", false);
+});
+
+test("blocked receipt storage leaves a visible explanation and no sale", async ({
+  pilot,
+  page,
+}) => {
+  await pilot.login(page.context(), "North");
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      get() {
+        throw new DOMException("blocked", "SecurityError");
+      },
+    });
+  });
+  await page.route("https://pyscript.net/**", (route) => route.abort());
+  await page.goto(pilot.origin + "/server");
+  await expect(status(page)).toContainText("Session storage unavailable");
+  await expect(page.locator("#matinee")).toHaveJSProperty("inert", true);
+  await page.locator("summary").click();
+  await page.locator("#native").click();
+  await expect(page.locator(".practice output").first()).toHaveText("1");
+});
+
+test("an interrupted composition does not freeze the next edit", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))("/server");
+  const field = tickets(page);
+  await startComposition(field);
+  await field.blur();
+  await expect(field).toHaveValue("0");
+  await addTicket(page);
+  await total(page, 1);
+});
+
+test("a failed browser handler cannot enqueue a command or leak its exception", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))();
+  const commands = [];
+  page.on("request", (req) => {
+    if (req.url().includes("/command/")) commands.push(req.url());
+  });
+  await page.evaluate(async () => {
+    const { register } = await import("/js/cdn/python.js");
+    register(() => {
+      throw Error("private details");
+    });
+  });
+  await addTicket(page);
+  await expect(status(page)).toHaveText("Browser edit failed.");
+  await total(page, 0);
+  expect(commands).toEqual([]);
+});
+
+test("an old preview cannot replace a newer hint or write after disposal", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))("/server");
+  await page.evaluate(async () => {
+    const { register } = await import("/js/cdn/python.js");
+    window.pending = [];
+    register(
+      (name, key, event, state, args, signal) =>
+        new Promise((resolve) => pending.push({ resolve, signal })),
+    );
+  });
+  const field = tickets(page);
+  await field.fill("1");
+  await field.fill("2");
+  await page.evaluate(() => {
+    pending[1].resolve("new");
+    pending[0].resolve("stale");
+  });
+  await expect(page.locator("#matinee .hint")).toHaveText("new");
+  await field.fill("3");
+  const signals = await page.evaluate(async () => {
+    const { store, dispose } = view;
+    dispose();
+    pending[2].resolve("stale");
+    await Promise.resolve();
+    return [
+      pending[0].signal.aborted,
+      pending[2].signal.aborted,
+      store.get("matineeHint"),
+    ];
+  });
+  expect(signals).toEqual([true, true, ""]);
+});
 
 test("read-only subscriptions, reconnect and session changes", async ({
   pilot,
@@ -141,6 +407,7 @@ test("read-only subscriptions, reconnect and session changes", async ({
   await pilot.login(host.context(), "South");
   for (const page of [host, peer])
     await expect(page.locator("#expired")).toBeVisible();
+  await expect(host.locator("#expired")).toHaveCSS("color", "rgb(32, 35, 57)");
   await total(south, 0);
   await host.reload();
   await expect(host.locator("#identity")).toHaveText(
@@ -413,15 +680,14 @@ test.describe("main-thread Python", () => {
     const page = await (await pilot.session("North", true))();
     const field = tickets(page);
     await guest(page).fill("Alex");
-    await field.focus();
-    await field.dispatchEvent("compositionstart");
-    await field.fill("x");
+    await startComposition(field);
     await page
       .locator("#matinee form")
       .evaluate((form) => form.requestSubmit());
     await expect(status(page)).toHaveText("");
     await expect(page.locator("#matinee .hint")).toHaveText("");
-    await field.fill("2");
+    await field.selectText();
+    await field.press("2");
     await field.dispatchEvent("compositionend");
     await expect(page.locator("#matinee .hint")).toContainText(
       "2 tickets for $24",
@@ -447,9 +713,7 @@ test.describe("main-thread Python", () => {
     await guest(page).fill("Alex");
     await field.fill("x");
     await book(page);
-    await expect(status(page)).toContainText(
-      "Enter a whole number of tickets.",
-    );
+    await expect(status(page)).toHaveText("Enter a whole number of tickets.");
     await expect(field).toHaveValue("2");
     await expect(guest(page)).toHaveValue("Alex");
     await expect(matinee.locator(".seats .sold")).toHaveCount(0);

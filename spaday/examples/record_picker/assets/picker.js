@@ -1,7 +1,7 @@
 class RecordPicker extends HTMLElement {
   connectedCallback() {
     const button = document.createElement("button");
-    button.textContent = "Choose record";
+    button.textContent = this.getAttribute("label") ?? "Choose record";
     button.onclick = () =>
       this.dispatchEvent(
         new CustomEvent("record-selected", { detail: { id: this.getAttribute("record-id") } }),

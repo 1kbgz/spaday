@@ -7,6 +7,12 @@ import cpy from "cpy";
 
 const BUNDLES = [
   {
+    // Opt-in Python handlers must share the host's action and lifecycle registries.
+    entryPoints: ["src/ts/python.ts"],
+    outfile: "dist/cdn/python.js",
+    external: ["./index.js"],
+  },
+  {
     entryPoints: ["src/ts/examples/tabbed-form.ts"],
     outfile: "dist/cdn/examples/tabbed-form.js",
     external: ["/js/cdn/index.js"],
@@ -62,6 +68,8 @@ async function build() {
   }
 
   await Promise.all(BUNDLES.map(bundle)).catch(() => process.exit(1));
+
+  fs.copyFileSync("src/py/spaday_browser.py", "dist/cdn/spaday_browser.py");
 
   // Copy servable assets to python extension (exclude esm/)
   fs.mkdirSync("../spaday/extension", { recursive: true });

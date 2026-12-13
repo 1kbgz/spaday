@@ -13,12 +13,13 @@ from starlette.routing import Mount as StaticMount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from transports import Hub, autosync, ws_endpoint
 
-from spaday import Lifecycle, SetField, Wire, add, element, field
+from spaday import SetField, Wire, add, any_, concat, cond, element, eq, field, not_
 from spaday.bootstrap import bootstrap, bundles_dir, tree_json
 from spaday.examples.record_picker.picker import RecordPicker, package
+from spaday.python_handlers import Mount, Outcome, runtime
 
-from .bindings import Mount
 from .shared import CAPACITY, DOM, EDITS, PRICE, RELATIVE, SHOWS, Show, TicketCount, limit_message, preview, resolve, select_guest, tickets_text
+from .styles import BOX_OFFICE, PAGE, THEME
 
 ROOT = Path(__file__).parent
 COOKIE = "spaday_box_office"
@@ -90,21 +91,32 @@ class Session:
 
 def controls(mount, show):
     name = show.name
+    locked = field(f"{name}.locked")
+    full = field(f"{name}.view.full")
+    editing = field(f"{name}.editing")
+    hint = f"{name}Hint"
+    receipt = Outcome(
+        f"/outcome/{name}", "X-Booking-ID", "booking", success="booked", unknown="Booking not confirmed. Reconnect and reload to check the sale."
+    )
     tickets = (
         mount("input", name="tickets", inputmode="numeric", autocomplete="off", **{"aria-label": "Tickets", "aria-describedby": f"{name}-hint"})
-        .on("focus", SetField(f"{name}Hint", ""))
-        .on("input", preview, run="browser", concurrency="latest")
+        .draft(select=True)
+        .compute("disabled", any_(locked, full))
+        .on("focus", SetField(hint, ""))
+        .on("input", preview, run="browser", into=hint)
         .on("change", show.set_tickets)
     )
-    return element(
+    section = element(
         "section",
         element("header", element("h2", name.title()), element("time", SHOWS[name])),
-        element("div", *(element("i") for _ in range(CAPACITY)), class_="seats", **{"aria-hidden": "true"}),
+        element(
+            "div", *(element("i").bind("className", f"{name}.view.seats.{i}") for i in range(CAPACITY)), class_="seats", **{"aria-hidden": "true"}
+        ),
         element(
             "div",
             element("span", element("b").bind("textContent", f"{name}.sold"), " sold"),
             element("span", element("b").bind("textContent", f"{name}.tickets"), " in order"),
-            element("span", element("b").bind("textContent", f"{name}.remaining"), " free"),
+            element("span", element("b").bind("textContent", f"{name}.view.available"), " free"),
             class_="legend",
         ),
         element(
@@ -112,29 +124,45 @@ def controls(mount, show):
             element("div", element("strong", "Tickets"), element("small", f"${PRICE} each")),
             element(
                 "div",
-                mount("button", "−", **{"aria-label": "Remove one ticket"}).on("click", show.remove_ticket),
+                mount("button", "−", **{"aria-label": "Remove one ticket"})
+                .compute("disabled", any_(locked, eq(field(f"{name}.tickets"), 0)))
+                .on("click", show.remove_ticket),
                 tickets,
-                mount("button", "+", **{"aria-label": "Add one ticket"}).on("click", show.add_ticket),
+                mount("button", "+", **{"aria-label": "Add one ticket"})
+                .compute("disabled", any_(locked, field(f"{name}.view.at_limit")))
+                .on("click", show.add_ticket),
                 class_="stepper",
             ),
-            element("output", **{"aria-label": "Order total"}).bind("textContent", f"{name}.price"),
+            element("output", **{"aria-label": "Order total"}).text(concat("$", field(f"{name}.total"))),
             class_="order",
         ),
-        element("small", id=f"{name}-hint", class_="hint", **{"aria-live": "polite"}).bind("textContent", f"{name}Hint"),
+        element("small", id=f"{name}-hint", **{"aria-live": "polite"})
+        .compute("className", cond(full, "hint full", "hint"))
+        .text(cond(editing, field(hint), field(f"{name}.view.hint"))),
         element(
             "div",
             element("label", "Guest name", **{"for": f"{name}-guest"}),
-            mount(RecordPicker(record_id="Sam Lee")).on(RecordPicker.Events.record_selected, select_guest, run="browser"),
+            mount(RecordPicker(record_id="Sam Lee", label="Use sample name")).on(RecordPicker.Events.record_selected, select_guest, run="browser"),
             class_="guest",
         ),
         mount(
             "form",
             element("input", name="guest", id=f"{name}-guest", placeholder="Enter a name", autocomplete="off"),
-            element("button", "Book tickets", type="submit"),
-        ).on("submit", show.book, run="server", prevent_default=True),
-        element("p", role="status"),
-        mount("button", "Reset show", class_="reset").on("click", show.reset, run="server", concurrency="exclusive"),
+            element("button", type="submit").compute("disabled", any_(locked, full)).text(cond(editing, "Book tickets", field(f"{name}.view.book"))),
+        ).on("submit", show.book, run="server", prevent_default=True, clear=("guest",), outcome=receipt),
+        element("p", role="status").bind("textContent", f"{name}Status.message").bind("className", f"{name}Status.kind"),
+        mount("button", "Reset show", class_="reset")
+        .bind("disabled", f"{name}.locked")
+        .on("click", show.reset, run="server", concurrency="exclusive", clear=("guest",)),
         id=name,
+    )
+    return mount.resource(
+        section,
+        key=name,
+        source=f"board.{name}",
+        commands="/command/",
+        changed="The order changed while you were editing. Check the ticket count.",
+        cancelled="Later changes to this show were cancelled.",
     )
 
 
@@ -147,11 +175,11 @@ def page(default):
 
     browser = {**handlers(EDITS), **{fn: fn.__name__ for fn in DOM}, local.add_ticket: "local.add_ticket"}
     mount = Mount(browser=browser, server=handlers(COMMANDS), default=default)
-    return element(
+    root = element(
         "main",
         element(
             "header",
-            element("strong", id="identity"),
+            element("strong", id="identity").text(concat(field("tenant"), " Theatre · ", cond(field("write"), "Box office", "Read only"))),
             element(
                 "nav",
                 *(
@@ -162,11 +190,11 @@ def page(default):
         ),
         element("h1", "Box office"),
         element("p", f"Each show has {CAPACITY} seats. Choose tickets, enter a guest name and book. Reset a show to start over."),
-        element("div", *(controls(mount, show) for show in shows), id="shared", inert=True),
+        element("div", *(controls(mount, show) for show in shows), id="shared").compute("inert", not_(field("write"))),
         element(
             "footer",
-            element("span", id="connection"),
-            element("span", "Starting browser Python…", id="runtime"),
+            element("span", id="connection").text(cond(field("board.connected"), "Live updates on", "Reconnecting…")),
+            element("span", id="runtime").bind("textContent", "python.status"),
         ),
         element(
             "details",
@@ -182,16 +210,29 @@ def page(default):
             element("p", "Browser Python previews edits immediately. Server Python waits for confirmation. The server checks every booking."),
             element("h3", "Offline practice"),
             element("p", "Add a ticket to each practice order. These counts stay in this tab and work offline after Python loads."),
-            element(
-                "div",
-                mount("button", "Add ticket · Native action", id="native").on("click", SetField("native", add(field("native"), 1))),
-                element("output").bind("textContent", "native"),
-                mount("button", "Add ticket · Browser Python", id="local").on("click", local.add_ticket, run="browser"),
-                element("output").bind("textContent", "local"),
-                class_="practice",
+            mount.resource(
+                element(
+                    "div",
+                    mount("button", "Add ticket · Native action", id="native").on("click", SetField("native", add(field("native"), 1))),
+                    element("output").bind("textContent", "native"),
+                    mount("button", "Add ticket · Browser Python", id="local").on("click", local.add_ticket, run="browser"),
+                    element("output").bind("textContent", "local.tickets"),
+                    class_="practice",
+                ),
+                key="local",
             ),
         ),
-    )
+        class_="box-office",
+    ).css(**THEME)
+
+    return mount.page(root, identity="/identity", connected="board.connected")
+
+
+def response_state(snapshot):
+    # Preserve the command API's numeric state for existing readers.
+    state = snapshot.copy()
+    projection = state.pop("view")
+    return {"state": state, "view": projection}
 
 
 def same_origin(connection):
@@ -286,7 +327,7 @@ def create_app():
             return JSONResponse({"message": "Invalid arguments"}, 422)
 
         def reject(message, fields=(), status=422, issues=()):
-            return JSONResponse({"message": message, "fields": fields, "issues": issues, "state": getattr(board, name)}, status)
+            return JSONResponse({"message": message, "fields": fields, "issues": issues, **response_state(getattr(board, name))}, status)
 
         conflict = "Another tab changed this order. Check the ticket count and try again."
         if callback.__func__ not in RELATIVE and body["revision"] != state["revision"]:
@@ -335,7 +376,7 @@ def create_app():
         updated = dict(next_state, revision=state["revision"] + 1)
         setattr(board, name, updated)
         hub.set_shared(models[tenant], board)
-        return JSONResponse({"state": updated, "message": message})
+        return JSONResponse({**response_state(updated), "message": message})
 
     async def outcome(request):
         session = current(request)
@@ -351,7 +392,7 @@ def create_app():
         receipt = session.receipts.setdefault(booking_id, None)
         booked = receipt is not None and receipt[0] == name
         message = receipt[1] if booked else "No sale was recorded. Review the order before booking."
-        return JSONResponse({"state": getattr(boards[session.tenant], name), "message": message, "booked": booked})
+        return JSONResponse({**response_state(getattr(boards[session.tenant], name)), "message": message, "booked": booked})
 
     async def tree(request):
         return Response(tree_json(page("server" if request.url.path.startswith("/server/") else "browser")), media_type="application/json")
@@ -366,13 +407,16 @@ def create_app():
             title="Box office · Spaday",
             packages=[package],
             layout="installed",
-            lifecycle=Lifecycle(elements=("record-picker",)),
             wire=Wire(f"/ws?generation={session.generation}", namespace="board", flatten=False, reconnect=True),
-            store={"native": 0, "local": 0, "generation": session.generation, "tenant": session.tenant, "write": session.write},
-            scripts=["/bridge.js"],
-            stylesheets=["/example.css"],
-            head="""<script type="module" src="https://pyscript.net/releases/2026.7.2/core.js"></script>
-<script type="py" src="/browser.py" config='{"packages":["pydantic"],"files":{"/shared.py":"./shared.py"}}'></script>""",
+            store={
+                "native": 0,
+                "local": Show(name="local").snapshot(),
+                "generation": session.generation,
+                "tenant": session.tenant,
+                "write": session.write,
+            },
+            styles=[PAGE, BOX_OFFICE],
+            **runtime(entry="/browser.py", files=["/shared.py"], packages=["pydantic"], elements=("record-picker",)),
         )
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
@@ -399,7 +443,7 @@ def create_app():
         StaticMount("/js", StaticFiles(directory=bundles_dir("installed"))),
         StaticMount("/components/record-picker", StaticFiles(directory=package.assets_dir)),
     ]
-    for asset in ("bridge.js", "shared.py", "browser.py", "example.css"):
+    for asset in ("shared.py", "browser.py"):
 
         async def serve_asset(request, asset=asset):
             return FileResponse(ROOT / asset)

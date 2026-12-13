@@ -41,7 +41,7 @@ the [spaday-trees example](https://1kbgz.github.io/spaday-trees/lite/) directly.
 Run `python -m spaday.examples.python_handlers` and open the North editor link printed
 in the terminal. Each theatre has a matinee and an evening show, each with six seats.
 
-1. Type `2` in **Tickets** and press Tab. Two seats turn purple and the total becomes $24.
+1. Type `2` in **Tickets** and press Tab. Two seats turn purple and the total becomes \$24.
 1. Select **Use sample name** or type a guest name, then **Book 2 tickets**. Those seats
    turn dark and the order clears. Four seats are still free.
 1. Try to order five more. The preview tells you how many fit. When you leave the field,
@@ -54,8 +54,17 @@ the [bindings](./python_handlers/app.py) for the two pages.
 
 ```python
 mount("button", "+").on("click", show.add_ticket)
-mount("input", name="tickets").on("input", preview, run="browser", concurrency="latest").on("change", show.set_tickets)
-mount("form", ...).on("submit", show.book, run="server", prevent_default=True)
+tickets = mount("input", name="tickets").draft(select=True)
+tickets.on("input", preview, run="browser", into=hint)
+tickets.on("change", show.set_tickets)
+mount("form", guest, submit).on(
+    "submit",
+    show.book,
+    run="server",
+    prevent_default=True,
+    clear=("guest",),
+    outcome=receipt,
+)
 ```
 
 The mount sets the default. `run=` overrides it for one event. Browser Python previews
@@ -83,10 +92,86 @@ Logging in again ends the previous session in that browser profile. Use separate
 for the North viewer and South editor. Sessions last one hour. Restarting the server
 clears all bookings and invalidates the printed links.
 
-The [adapter](./python_handlers/bindings.py) and [bridge](./python_handlers/bridge.js)
-belong to this example. Spaday's public `.on()` API is unchanged. From `js/`, run
-`pnpm exec playwright test tests/python-handlers.spec.js` for the server and lifecycle tests.
-Set `SPADAY_PYSCRIPT=1` to include the live PyScript cases.
+### Styling the box office
+
+The [styles](./python_handlers/styles.py) use the same `--spa-*` theme tokens as
+the rest of Spaday. Change `THEME["spa_accent"]` to recolor the selected seats
+and booking buttons. Only the standalone page includes `PAGE`, which sets the
+document background and margins. `BOX_OFFICE` uses CSS `@scope` to keep control
+styles inside `.box-office`. It requires a browser that supports `@scope`.
+
+```python
+from css_pydantic import media, rule, stylesheet
+
+stylesheet(
+    rule(".stepper", display="flex", gap=".3rem"),
+    rule(".stepper button", color="var(--spa-accent)"),
+    media("(max-width: 400px)", rule(".stepper button", width="2.15rem")),
+    scope=".box-office",
+)
+```
+
+[css-pydantic](https://github.com/1kbgz/css-pydantic) ships with the `examples`
+extra. It checks property names and common keywords and preserves declaration
+order. Spaday receives ordinary CSS strings through `styles=`.
+
+### Using the experimental Python handler adapter
+
+The app supplies [Python bindings](./python_handlers/app.py), a [browser entry
+point](./python_handlers/browser.py) and a [public model](./python_handlers/shared.py).
+Spaday ships the JavaScript adapter and manages PyScript callbacks. The record picker
+is a separate component package. Its label and event are part of its public interface.
+
+A server-only page can use the same adapter without loading PyScript. This example
+assumes the host has registered a Python function named `rename(title)` at
+`POST /edit/rename` and serves the installed assets under `/js`.
+
+```python
+from spaday import element
+from spaday.bootstrap import bootstrap
+from spaday.python_handlers import Mount, runtime
+
+mount = Mount(server={rename: "rename"})
+editor = element(
+    "article",
+    mount("input", name="title").draft().on("change", rename),
+    element("output").bind("textContent", "note.title"),
+    element("aside").bind("textContent", "noteStatus.message"),
+)
+mount.resource(editor, key="note", source="published", commands="/edit/")
+root = mount.page(element("div", editor))
+html = bootstrap(
+    page=root,
+    tree="inline",
+    layout="installed",
+    store={"published": {"title": "Original", "revision": 3}},
+    **runtime(),
+)
+```
+
+- Each resource owns its named fields, drafts and command queue. Use one unique
+  key per resource and one control per field name. The draft keeps local text until
+  change. Each command captures just the named parameters in its Python signature.
+- The adapter posts `{"args": {"title": "Revised"}, "revision": 3}`. The host
+  authenticates, validates, commits and returns
+  `{"state": {"title": "Revised", "revision": 4}}`.
+  A rejection returns an HTTP error with the current state,
+  `message` and any invalid field names in `fields`. Revisions increase on each commit.
+  An optional `view` object holds derived display values. The adapter exposes
+  `note.locked`, `note.editing`, `noteStatus.message` and `noteStatus.kind`.
+- For a session-bound page, provide a `generation` store value and an identity URL to
+  `mount.page`. Commands include `X-Generation`. The host still resolves the user,
+  permissions and tenant. An exclusive command with an `Outcome` uses a private
+  receipt ID. If the reply is lost, the adapter asks the host for the result.
+- For browser Python, pass `entry`, `files` and `packages` to `runtime()`. The
+  browser entry registers public functions once per page with `spaday_browser.register`.
+  Live callbacks run synchronously. Input previews receive the text and a snapshot,
+  can await work, and publish only the latest result into the specified store field.
+  Browser edits are synchronous methods on a restored copy of the public model.
+
+This adapter targets installed, bootstrapped pages. Spaday's ordinary `.on()` API is
+unchanged. From `js/`, run `pnpm exec playwright test tests/python-handlers.spec.js`
+for the server and lifecycle tests. Set `SPADAY_PYSCRIPT=1` to include live PyScript.
 
 ## Omnibus: the complete application
 
