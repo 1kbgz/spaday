@@ -14,9 +14,8 @@ from spaday.examples.record_picker.picker import RecordPicker, package
 from spaday.python_handlers import Conflict, Mount, Outcome, Reject, Shared
 from spaday.python_handlers.starlette import Host, browser_routes, response
 
-from . import shared
+from . import shared, styles
 from .shared import CAPACITY, PRICE, SHOWS, Show, TicketCount, limit_message, preview, select_guest, tickets_text
-from .styles import BOX_OFFICE, PAGE, THEME
 
 COOKIE = "spaday_box_office"
 
@@ -191,7 +190,7 @@ def page(mount, shows):
             ),
         ),
         class_="box-office",
-    ).css(**THEME)
+    )
 
     return mount.page(root)
 
@@ -215,7 +214,7 @@ def order_feedback(command, message, fields):
     return message, fields
 
 
-def create_app():
+def create_app(*, watch_styles=False):
     # The printed links are demo credentials. Each login creates a distinct, revocable session.
     accounts = {token_urlsafe(): role for role in (("North", True), ("North", False), ("South", True))}
     mounts = {mode: Mount(browser=shared, default=mode) for mode in ("browser", "server")}
@@ -251,6 +250,7 @@ def create_app():
 
     host = Host(mounts["server"], current=current, guard=check_booking, committed=record_sale, rejected=order_feedback)
 
+    host.use_styles(styles, "PAGE", "BOX_OFFICE", watch=watch_styles)
     runtimes = {mode: host.runtime(mount, invalid="Enter a whole number of tickets.", elements=("record-picker",)) for mode, mount in mounts.items()}
 
     async def revoke(token):
@@ -301,7 +301,6 @@ def create_app():
                 "tenant": session.tenant,
                 "write": session.write,
             },
-            styles=[PAGE, BOX_OFFICE],
             runtime=runtimes[default],
         )
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})

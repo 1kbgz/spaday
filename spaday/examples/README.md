@@ -36,7 +36,7 @@ The [hosted standalone gallery](https://1kbgz.github.io/spaday/lite/js/examples/
 the focused component examples without a local install. Peer packages host their own examples; open
 the [spaday-trees example](https://1kbgz.github.io/spaday-trees/lite/) directly.
 
-## Python event handlers at the box office
+## Python event handlers in the box office example
 
 Run `python -m spaday.examples.python_handlers` and open the North editor link printed
 in the terminal. Each theatre has a matinee and an evening show, each with six seats.
@@ -256,7 +256,7 @@ Only the listed relative methods may start from a newer revision. Every
 method must still pass the final permission and revision checks after async
 work. This pilot keeps state in one server event loop. Restarting clears it.
 
-### Styling the box office
+### Styling the box office example
 
 The [styles](./python_handlers/styles.py) use the same `--spa-*` theme tokens as
 the rest of Spaday. Change `THEME["spa_accent"]` to recolor the selected seats
@@ -278,6 +278,28 @@ stylesheet(
 [css-pydantic](https://github.com/1kbgz/css-pydantic) ships with the `examples`
 extra. It checks property names and common keywords and preserves declaration
 order. Spaday receives ordinary CSS strings through `styles=`.
+
+To preview style changes while editing an order, run the example with
+`python -m spaday.examples.python_handlers --watch-styles`. Open the North editor
+link, enter a guest name and change `THEME["spa_accent"]` in
+[styles.py](./python_handlers/styles.py). When you save, the booking button
+changes color and the guest name stays in the input.
+
+In a Starlette app, register the module and its CSS strings before adding
+`host.routes` to the app.
+
+```python
+from . import styles
+
+host.use_styles(styles, "PAGE", "BOX_OFFICE", watch=True)
+```
+
+Use `watch=True` only for local development with a trusted module. Open tabs
+check for edits twice a second. The server executes the edited file in a fresh
+namespace and returns the selected CSS strings. If Python raises an error,
+the server logs it and the tab keeps the previous styles until the next valid
+save. Changes to imported modules require a restart. Omit `watch` to include
+the styles without installing the development endpoint.
 
 ### Using the experimental Python handler adapter
 

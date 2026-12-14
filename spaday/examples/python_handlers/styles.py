@@ -1,6 +1,6 @@
 """The standalone page and embedded box office share a palette and typeface."""
 
-from css_pydantic import media, rule, stylesheet
+from css_pydantic import Declaration, media, rule, stylesheet
 
 THEME = {
     "spa_text": "#202339",
@@ -19,7 +19,15 @@ PAGE = stylesheet(
 )
 
 BOX_OFFICE = stylesheet(
-    rule(":scope", color="var(--spa-text)", font=FONT, max_width="59rem", margin="2rem auto", padding="0 1rem"),
+    rule(
+        ":scope",
+        *(Declaration(name="--" + key.replace("_", "-"), value=value) for key, value in THEME.items()),
+        color="var(--spa-text)",
+        font=FONT,
+        max_width="59rem",
+        margin="2rem auto",
+        padding="0 1rem",
+    ),
     rule(":scope, *", box_sizing="border-box"),
     rule(
         "header, footer, .guest, .order, .legend, nav, form, .stepper, .seats",

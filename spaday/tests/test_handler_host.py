@@ -352,3 +352,54 @@ def test_failed_page_cannot_reuse_partially_inferred_wiring():
         mount.page(element("article", mount("input").on("change", note.rename)))
     with pytest.raises(ValueError, match="Unknown handler"):
         mount.resolve("note.rename", Note())
+
+
+def test_live_styles_keep_last_successful_edit_and_require_current_login(tmp_path, caplog):
+    path = tmp_path / "styles.py"
+    path.write_text('PAGE = "body{margin:0}"\nPANEL = ".panel{color:red}"')
+    styles = SimpleNamespace(__file__=str(path), __name__="styles", __package__="", PAGE="body{margin:0}", PANEL=".panel{color:red}")
+    session = SimpleNamespace(generation="first")
+    host = note_host(lambda request: session)
+    host.use_styles(styles, "PAGE", "PANEL", watch=True)
+    html = host.bootstrap(session, tree_url="/tree.json", nonce="testnonce")
+    assert '<script nonce="testnonce">' in html and "/_spaday/styles" in html
+    headers = {"X-Generation": "first"}
+    with TestClient(Starlette(routes=host.routes)) as client:
+
+        def poll():
+            return client.get("/_spaday/styles", headers=headers)
+
+        assert client.get("/_spaday/styles").status_code == 403
+        original = poll()
+        assert original.json() == [styles.PAGE, styles.PANEL]
+        headers["If-None-Match"] = original.headers["etag"]
+        assert poll().status_code == 304
+        path.write_text("from missing_spaday_styles import PAGE")
+        assert poll().status_code == 304
+        assert "missing_spaday_styles" in caplog.text
+        for invalid in ('PAGE = "body{margin:0}"', 'PAGE = "x"\nPANEL = 42', 'PAGE = "x"\nPANEL = "</STYLE>"'):
+            path.write_text(invalid)
+            assert poll().status_code == 304
+        path.write_text('PAGE = "body{margin:0}"\nPANEL = ".panel{color:tan}"')
+        updated = poll()
+        assert updated.json() == [styles.PAGE, ".panel{color:tan}"]
+        assert updated.headers["etag"] != original.headers["etag"]
+        assert ".panel{color:tan}" in host.bootstrap(session, tree_url="/tree.json")
+        assert styles.PANEL == ".panel{color:red}"
+        session.generation = "second"
+        assert poll().status_code == 403
+        session = None
+        assert poll().status_code == 403
+
+
+def test_static_styles_do_not_install_a_watcher():
+    session = SimpleNamespace(generation="first")
+    host = note_host(lambda request: session)
+    host.use_styles(SimpleNamespace(PAGE="body{margin:0}"), "PAGE")
+    with pytest.raises(ValueError, match="one call"):
+        host.use_styles(SimpleNamespace(PAGE=""), "PAGE", watch=True)
+    html = host.bootstrap(session, tree_url="/tree.json", styles=["p{margin:0}"])
+    assert "<style>body{margin:0}</style>" in html and "<style>p{margin:0}</style>" in html
+    assert "/_spaday/styles" not in html
+    with TestClient(Starlette(routes=host.routes)) as client:
+        assert client.get("/_spaday/styles").status_code == 404
