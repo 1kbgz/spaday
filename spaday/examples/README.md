@@ -286,7 +286,8 @@ link, enter a guest name and change `THEME["spa_accent"]` in
 changes color and the guest name stays in the input.
 
 In a Starlette app, register the module and its CSS strings before adding
-`host.routes` to the app.
+`host.routes` to the app. The host adds the module's styles after any CSS
+passed to `host.bootstrap(styles=...)`.
 
 ```python
 from . import styles
@@ -295,11 +296,15 @@ host.use_styles(styles, "PAGE", "BOX_OFFICE", watch=True)
 ```
 
 Use `watch=True` only for local development with a trusted module. Open tabs
-check for edits twice a second. The server executes the edited file in a fresh
-namespace and returns the selected CSS strings. If Python raises an error,
+check for edits twice a second. The server runs the file in a fresh namespace
+on the first check and after each edit, so keep unrelated startup work out of
+the module. It returns only the selected CSS strings. If Python raises an error,
 the server logs it and the tab keeps the previous styles until the next valid
 save. Changes to imported modules require a restart. Omit `watch` to include
 the styles without installing the development endpoint.
+
+If you use Uvicorn's `--reload`, exclude the styles file from its watch list.
+Otherwise a save restarts the server and clears in-memory orders and sessions.
 
 ### Using the experimental Python handler adapter
 

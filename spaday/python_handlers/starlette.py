@@ -144,12 +144,13 @@ class Host:
         """Bind the wire and command generation to the same authenticated login."""
         if runtime is None:
             runtime = self.mount.runtime()
-        if self._styles:
-            live = self._live_styles
-            options["styles"] = [*options.get("styles", ()), *(live.styles if live else self._styles)]
-            if live:
-                runtime = dict(runtime)
-                options["head"] = live.script(session.generation, options.get("nonce")) + runtime.pop("head", "") + options.get("head", "")
+        runtime = dict(runtime)
+        head = (runtime.pop("head", "") or "") + (options.get("head") or "")
+        if self._live_styles:
+            head = self._live_styles.head(session.generation, options.get("nonce")) + head
+        elif self._styles:
+            options["styles"] = [*options.get("styles", ()), *self._styles]
+        options["head"] = head
         return bootstrap(wire=self.wire(session), store={**(store or {}), "generation": session.generation}, **runtime, **options)
 
     async def identity(self, request):
