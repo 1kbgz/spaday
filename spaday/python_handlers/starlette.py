@@ -96,6 +96,8 @@ class Host:
         self._connect = ws_endpoint(self._hub)
         self._subscriptions = {}
         self._sockets = {}
+        self._styles = []
+        self._live_styles = None
         self.routes = [
             Route(_IDENTITY, self.identity),
             WebSocketRoute("/ws", self.socket),
@@ -127,10 +129,28 @@ class Host:
                 raise ValueError(f"View command {name} does not match the host")
         return mount.runtime(**options)
 
+    def use_styles(self, module, *names, watch=False):
+        """Include CSS strings from one module. In development, watch the file for edits."""
+        from ._styles import URL, LiveStyles, read_styles
+
+        if not names or self._styles:
+            raise ValueError("Configure the stylesheet names together in one call")
+        self._styles = read_styles(vars(module), names)
+        if watch:
+            self._live_styles = LiveStyles(module, names, self._styles, self.current)
+            self.routes.append(Route(URL, self._live_styles.poll))
+
     def bootstrap(self, session, *, store=None, runtime=None, **options):
         """Bind the wire and command generation to the same authenticated login."""
         if runtime is None:
             runtime = self.mount.runtime()
+        runtime = dict(runtime)
+        head = (runtime.pop("head", "") or "") + (options.get("head") or "")
+        if self._live_styles:
+            head = self._live_styles.head(session.generation, options.get("nonce")) + head
+        elif self._styles:
+            options["styles"] = [*options.get("styles", ()), *self._styles]
+        options["head"] = head
         return bootstrap(wire=self.wire(session), store={**(store or {}), "generation": session.generation}, **runtime, **options)
 
     async def identity(self, request):

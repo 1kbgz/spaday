@@ -1,17 +1,25 @@
 import { spawn } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
 import { test as base, expect } from "@playwright/test";
 
 const test = base.extend({
-  pilot: async ({ browser }, use) => {
+  watchStyles: false,
+  pilot: async ({ browser, watchStyles }, use, testInfo) => {
+    const styleFile = testInfo.outputPath("styles.py");
+    if (watchStyles)
+      await writeFile(
+        styleFile,
+        await readFile("../spaday/examples/python_handlers/styles.py"),
+      );
     const server = spawn(
       process.env.SPADAY_TEST_PYTHON ?? "python",
       [
         "-u",
         "-c",
         `
-import json, socket, uvicorn
+import json, os, socket, uvicorn
 from spaday.examples.python_handlers.app import create_app
-from spaday.examples.python_handlers import shared
+from spaday.examples.python_handlers import shared, styles
 from spaday.examples.word_count import editor, mount as counter
 from spaday.python_handlers.starlette import browser_routes
 from spaday import element
@@ -20,7 +28,9 @@ from spaday.python_handlers import Mount, Shared
 from starlette.responses import HTMLResponse
 from starlette.routing import Route
 
-app = create_app()
+if path := os.getenv("TEST_STYLES"):
+    styles.__file__ = path
+app = create_app(watch_styles=bool(path))
 
 async def notes(request):
     def rename(title, suffix="!", *items, prefix="optional", **extra):
@@ -59,7 +69,11 @@ print(json.dumps([f"http://127.0.0.1:{sock.getsockname()[1]}", {tenant if write 
 uvicorn.Server(uvicorn.Config(app, log_level="error")).run(sockets=[sock])
 `,
       ],
-      { cwd: "..", stdio: ["ignore", "pipe", "inherit"] },
+      {
+        cwd: "..",
+        stdio: ["ignore", "pipe", "inherit"],
+        env: { ...process.env, TEST_STYLES: watchStyles ? styleFile : "" },
+      },
     );
     const contexts = [];
     try {
@@ -118,7 +132,7 @@ uvicorn.Server(uvicorn.Config(app, log_level="error")).run(sockets=[sock])
           return page;
         };
       }
-      await use({ login, session, origin });
+      await use({ login, session, origin, styleFile });
       expect(errors).toEqual([]);
     } finally {
       await Promise.all(contexts.map((c) => c.close()));
@@ -205,6 +219,65 @@ test("box office styles stay inside the mount at desktop and mobile widths", asy
     "background-color",
     "rgb(255, 99, 71)",
   );
+});
+
+test.describe("development styles", () => {
+  test.use({ watchStyles: true });
+
+  for (const path of ["/server", "/"]) {
+    test(`style edits preserve a pending booking and the next draft at ${path}`, async ({
+      pilot,
+    }) => {
+      test.skip(
+        path === "/" && !process.env.SPADAY_PYSCRIPT,
+        "Requires the public PyScript runtime",
+      );
+      test.setTimeout(90000);
+      const page = await (await pilot.session("North", path === "/"))(path);
+      const original = await readFile(pilot.styleFile, "utf8");
+      const button = page.locator("#matinee form button");
+      await addTicket(page);
+      await total(page, 1);
+      await guest(page).fill("Sam");
+      const pending = await hold(page, "book");
+      let bookings = 0;
+      page.on("request", (request) => {
+        if (request.url().endsWith("/command/matinee.book")) bookings++;
+      });
+      await book(page);
+      await pending.request;
+      try {
+        await guest(page).fill("Next guest");
+        await page.evaluate(() => {
+          window.draftInput = document.activeElement;
+        });
+        for (const [hex, color] of [
+          ["#123456", "rgb(18, 52, 86)"],
+          ["#654321", "rgb(101, 67, 33)"],
+        ]) {
+          await writeFile(pilot.styleFile, original.replace("#5246bf", hex));
+          await expect(button).toHaveCSS("background-color", color);
+        }
+        expect(
+          await page.evaluate(
+            () =>
+              document.activeElement === window.draftInput &&
+              sockets.length === 1,
+          ),
+        ).toBe(true);
+      } finally {
+        pending.release();
+      }
+      await expect(status(page)).toHaveText("Booked 1 ticket for Sam · $12.");
+      await expect(guest(page)).toHaveValue("Next guest");
+      expect(bookings).toBe(1);
+      const stale = page.waitForResponse(
+        (r) => r.url().endsWith("/_spaday/styles") && r.status() === 403,
+      );
+      await pilot.login(page.context(), "South");
+      await stale;
+    });
+  }
 });
 
 test("a server-only title editor uses its own fields and endpoint without PyScript", async ({
