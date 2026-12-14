@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextvars import ContextVar
 from inspect import Parameter, signature
-from types import FunctionType, MethodType
+from types import BuiltinMethodType, FunctionType, MethodType
 from uuid import uuid4
 
 from .actions import Emit, Expr, event_value, obj
@@ -31,6 +31,9 @@ def bind(handler: Callable, value: Expr | None) -> Emit:
 def _identity(fn):
     if isinstance(fn, MethodType):
         return id(fn.__self__), id(fn.__func__)
+    if isinstance(fn, BuiltinMethodType):
+        # Built-in methods compare by receiver and function, even after a fresh lookup.
+        return (fn,)
     if isinstance(fn, FunctionType) and not fn.__defaults__ and not fn.__kwdefaults__:
         # A render can rebuild the same lambda. Never reuse its ID for different captures.
         return id(fn.__code__), id(fn.__globals__), tuple(map(id, fn.__closure__ or ()))

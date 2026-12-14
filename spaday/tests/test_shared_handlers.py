@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from typing import NamedTuple
 
 import pytest
-from pydantic import BaseModel, Field, PositiveInt, PrivateAttr
+from pydantic import BaseModel, Field, PositiveInt, PrivateAttr, RootModel, model_validator
 
 from spaday import element
 from spaday.python_handlers import Conflict, InvalidArguments, Mount, Reject, Shared, UnknownCommand
@@ -86,6 +86,61 @@ def test_nested_pydantic_edits_use_validation_fields_and_keep_errors_public():
     assert rejected.value.issues == [{"path": ["lines", 0, "title"], "code": "string_too_short", "message": "Invalid value."}]
     assert notes.snapshot(user, "note") == {"lines": ["first"], "revision": 0}
     assert append("valid") == ({"lines": ["valid"], "revision": 1}, 6)
+
+
+def test_root_model_validates_the_full_edit_and_preserves_extra_fields():
+    class Line(BaseModel, extra="allow"):
+        text: str
+
+    class Document(RootModel[list[Line]]):
+        def append(self, text):
+            self.root.append(Line(text=text))
+
+        @model_validator(mode="after")
+        def unique(self):
+            if len({line.text for line in self.root}) != len(self.root):
+                raise ValueError("private validation detail")
+            return self
+
+        def snapshot(self):
+            return {"lines": self.model_dump()}
+
+    notes, mount = editor(Document.model_validate([{"text": "one", "color": "red"}]))
+    user = SimpleNamespace(team="a", editor=True)
+
+    def append(text):
+        return asyncio.run(notes.apply(mount, "note.append", session=user, current=lambda: user, args={"text": text}, revision=0))
+
+    with pytest.raises(Reject) as error:
+        append("one")
+    assert error.value.issues == [{"path": [], "code": "value_error", "message": "Invalid value."}]
+    assert append("two")[0] == {"lines": [{"text": "one", "color": "red"}, {"text": "two"}], "revision": 1}
+
+
+def test_shared_commands_are_scoped_to_the_original_collection_and_receiver():
+    user = SimpleNamespace(team="a", editor=True)
+    notes, mount = editor(Notes())
+    other, _ = editor(Notes())
+    with pytest.raises(UnknownCommand, match="resource"):
+        notes.snapshot(user, "missing")
+    with pytest.raises(UnknownCommand, match="resource"):
+        asyncio.run(other.apply(mount, "note.append", session=user, current=lambda: user, args={"text": "wrong"}, revision=0))
+    assert other.snapshot(user, "note") == {"lines": [], "revision": 0}
+
+
+def test_rejection_can_explain_both_the_order_and_an_individual_field():
+    def validate(note):
+        raise Reject("Cannot save this note.", text="Choose another title.")
+
+    notes, mount = editor(Notes(), validate)
+    user = SimpleNamespace(team="a", editor=True)
+    with pytest.raises(Reject) as error:
+        asyncio.run(notes.apply(mount, "note.append", session=user, current=lambda: user, args={"text": "draft"}, revision=0))
+    assert error.value.issues == [
+        {"path": [], "code": "rejected", "message": "Cannot save this note."},
+        {"path": ["text"], "code": "rejected", "message": "Choose another title."},
+    ]
+    assert notes.snapshot(user, "note") == {"lines": [], "revision": 0}
 
 
 @pytest.mark.parametrize("change", ["revoke", "move", "replace"])

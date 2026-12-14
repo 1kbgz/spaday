@@ -40,6 +40,29 @@ def test_binding_accepts_component_action_and_pilot_handler_keywords():
     assert tree_json(mount("button").on("click", handler=action)) == expected
     with pytest.raises(TypeError, match="action"):
         mount("button").on("click", action, handler=action)
+    with pytest.raises(TypeError, match="Missing event action"):
+        mount("button").on("click")
+
+
+def test_invalid_placement_and_concurrency_fail_when_binding():
+    from spaday.python_handlers import Outcome
+
+    with pytest.raises(ValueError, match="explicit handler maps"):
+        Mount(browser=shared, server={})
+    mount = Mount(browser=shared)
+    button = mount("button")
+    with pytest.raises(ValueError, match="unknown placement"):
+        button.on("click", shared.select_guest, run="local")
+    with pytest.raises(TypeError, match="named function"):
+        button.on("click", lambda: None)
+    with pytest.raises(ValueError, match="Unknown concurrency"):
+        button.on("click", shared.select_guest, concurrency="parallel")
+    with pytest.raises(ValueError, match="input preview"):
+        button.on("click", shared.select_guest, concurrency="latest", into="hint")
+    with pytest.raises(ValueError, match="input preview"):
+        button.on("click", shared.select_guest, into="hint")
+    with pytest.raises(ValueError, match="exclusive server command"):
+        button.on("click", shared.select_guest, outcome=Outcome("/status", "X-ID", "id"))
 
 
 def test_no_implicit_fallback_or_unregistered_receiver():
@@ -74,6 +97,27 @@ def test_model_references_bind_public_snapshot_fields_and_methods():
         _ = show.view.missing
     with pytest.raises(IndexError):
         _ = show.view.seats[6]
+    with pytest.raises(TypeError, match="nonnegative"):
+        _ = show.view.seats[-1]
+    with pytest.raises(AttributeError):
+        _ = show._private
+
+
+def test_model_bindings_require_distinct_keys_and_receivers():
+    mount = Mount()
+    prototype = Show()
+    mount.model("first", prototype)
+    with pytest.raises(ValueError, match="unique model key"):
+        mount.model("first", Show())
+    with pytest.raises(ValueError, match="two resource keys"):
+        mount.model("second", prototype)
+
+    class Order(Show):
+        def snapshot(self):
+            return {"locked": True}
+
+    with pytest.raises(ValueError, match="reserves locked"):
+        mount.model("order", Order())
 
 
 def test_model_bindings_cannot_silently_freeze_or_bypass_edits():
@@ -104,6 +148,16 @@ def test_model_method_cannot_be_attached_to_a_different_resource():
     panel = mount.resource(element("section", mount("button").on("click", show.reset)), key="evening", source="board.evening", commands="/edit/")
     with pytest.raises(ValueError, match="matinee.*evening"):
         mount.page(element("main", panel))
+
+
+def test_handler_from_another_mount_cannot_register_a_command():
+    mount = Mount()
+    other = Mount()
+    button = other("button").on("click", Show().add_ticket)
+    with pytest.raises(ValueError, match="same mount"):
+        mount.page(mount.resource(element("section", button), key="order", source="board.order", commands="/edit/"))
+    with pytest.raises(ValueError, match="Unknown handler"):
+        mount.resolve("order.add_ticket", Show())
 
 
 def test_model_bindings_work_with_plain_python_properties():
@@ -198,6 +252,24 @@ def test_browser_module_rejects_local_functions():
     mount = Mount(browser=sys.modules[__name__])
     with pytest.raises(ValueError, match="button.click.*public module function"):
         mount("button").on("click", nested)
+
+
+def test_browser_module_rejects_replaced_functions_and_missing_source(monkeypatch):
+    from spaday.python_handlers.starlette import browser_routes
+
+    mount = Mount(browser=shared)
+    original = shared.select_guest
+    button = mount("button").on("click", original)
+    monkeypatch.setattr(shared, "select_guest", shared.preview)
+    with pytest.raises(ValueError, match="Cannot resolve"):
+        mount("button").on("click", original)
+    mount.page(button)
+    monkeypatch.setattr(shared, "__file__", None)
+    with pytest.raises(ValueError, match="Python source file"):
+        browser_routes(mount)
+    monkeypatch.setattr(shared, "__name__", "example.spaday_browser")
+    with pytest.raises(ValueError, match="Invalid browser module"):
+        mount.runtime()
 
 
 def test_conflicting_commands_cannot_shadow_one_another():
@@ -331,6 +403,8 @@ def test_partial_snapshot_requires_an_explicit_public_restore():
         mount.runtime()
     with pytest.raises(ValueError, match="public browser module"):
         mount.runtime(restore=create_app)
+    with pytest.raises(TypeError, match="synchronous"):
+        mount.runtime(restore=shared.preview)
     head = mount.runtime(restore=restore_order, packages=["pydantic", "numpy"])["head"]
     assert "restore=public.restore_order" in head
     assert '"packages": ["pydantic", "numpy"]' in unescape(head)

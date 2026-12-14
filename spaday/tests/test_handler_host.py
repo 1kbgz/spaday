@@ -89,6 +89,59 @@ def test_host_rejects_invalid_identity_and_cross_origin(client):
     assert rename(client, "Allowed").status_code == 200
 
 
+@pytest.mark.parametrize("payload", [[], {"args": {}}, {"args": {"title": "new"}, "revision": False}, {"revision": 0, "args": {}, "owner": "two"}])
+def test_invalid_command_envelopes_do_not_change_the_revision(client, payload):
+    response = client.post("/command/note.rename", json=payload)
+    assert response.status_code == 422 and response.json() == {"message": "Invalid command"}
+    assert rename(client, "Valid").json()["state"] == {"title": "Valid", "revision": 1}
+
+
+@pytest.mark.parametrize("deny_at", ["start", "commit"])
+def test_guard_can_cancel_a_command_before_or_after_validation(deny_at):
+    user = SimpleNamespace(team="one", editor=True, generation="writer")
+    events = []
+
+    async def validate(note):
+        events.append("validate")
+        await asyncio.sleep(0)
+
+    def allowed(command):
+        events.append("check")
+        return deny_at == "commit" and "validate" not in events
+
+    host = note_host(lambda request: user, validate=validate, guard=allowed, committed=lambda command, result: events.append("commit"))
+    app = Starlette(routes=host.routes)
+    with TestClient(app, headers={"Origin": "http://testserver", "X-Generation": "writer"}) as client:
+        response = rename(client, "Unpublished")
+    assert response.status_code == 409
+    assert response.json()["state"] == {"title": "Untitled", "revision": 0}
+    assert events == (["check"] if deny_at == "start" else ["check", "validate", "check"])
+
+
+def test_closing_one_tab_keeps_the_other_subscribed(client):
+    with client.websocket_connect("/ws?generation=writer") as first:
+        first.receive_json()
+        with client.websocket_connect("/ws?generation=writer") as second:
+            second.receive_json()
+            assert rename(client, "Shared").status_code == 200
+            assert "Shared" in str(first.receive_json())
+            assert "Shared" in str(second.receive_json())
+        assert rename(client, "Later", 1).status_code == 200
+        assert "Later" in str(first.receive_json())
+
+
+def test_login_change_while_reading_a_command_discloses_no_state():
+    user = SimpleNamespace(team="one", editor=True, generation="writer")
+    replacement = SimpleNamespace(team="two", editor=True, generation="other")
+    sessions = iter((user, replacement))
+    host = note_host(lambda request: next(sessions))
+    with TestClient(Starlette(routes=host.routes), headers={"Origin": "http://testserver", "X-Generation": "writer"}) as client:
+        response = rename(client, "Private")
+    assert response.status_code == 409
+    assert response.json() == {"message": "Session changed"}
+    assert host.shared.snapshot(user, "note") == host.shared.snapshot(replacement, "note") == {"title": "Untitled", "revision": 0}
+
+
 def test_rotating_generation_during_validation_discards_the_command():
     user = SimpleNamespace(team="one", editor=True, generation="old")
     receipts = []
@@ -263,6 +316,8 @@ def test_explicit_status_collision_never_registers_a_command():
 
 def test_alternate_view_must_use_the_same_collection_and_registered_methods():
     host = note_host(lambda request: None)
+    with pytest.raises(ValueError, match="mount.page"):
+        host.runtime(Mount())
 
     def view(notes, handler):
         mount = Mount()

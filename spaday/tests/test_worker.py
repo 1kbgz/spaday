@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import pytest
@@ -98,8 +99,6 @@ def test_worker_captures_only_declared_value_and_drops_replaced_handlers():
 
 
 def test_worker_awaits_callbacks_in_order():
-    import asyncio
-
     seen = []
 
     async def record(value):
@@ -114,6 +113,82 @@ def test_worker_awaits_callbacks_in_order():
         await asyncio.gather(*(app.dispatch_json_async(json.dumps(callback(tree, "input", value=x))) for x in ["a", "ab"]))
 
     asyncio.run(send())
+    assert seen == ["a", "ab"]
+
+
+def test_worker_rejects_sync_dispatch_and_restart_during_async_handler():
+    async def run():
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def save():
+            started.set()
+            await release.wait()
+
+        app = WorkerApp(lambda: element("button").on("click", save))
+        click = callback(app.start()["tree"])
+        with pytest.raises(TypeError, match="dispatch_async"):
+            app.dispatch(click)
+        task = asyncio.create_task(app.dispatch_async(click))
+        await asyncio.wait_for(started.wait(), 1)
+        with pytest.raises(RuntimeError, match="restart"):
+            app.start()
+        with pytest.raises(RuntimeError, match="synchronously"):
+            app.dispatch(click)
+        release.set()
+        assert (await task)["patch"]["ops"] == []
+        assert app.start()["type"] == "snapshot"
+
+    asyncio.run(run())
+
+
+def test_worker_accepts_bound_methods_and_callable_objects_across_patches():
+    calls = []
+
+    class Editor:
+        async def save(self):
+            calls.append("saved")
+
+        def __call__(self):
+            return self.save()
+
+        def reset(self):
+            calls.clear()
+
+    editor = Editor()
+    app = WorkerApp(lambda: element("button").on("click", editor).on("reset", editor.reset))
+    tree = app.start()["tree"]
+    save = callback(tree)
+    with pytest.raises(TypeError, match="dispatch_async"):
+        app.dispatch(save)
+    assert not calls
+    asyncio.run(app.dispatch_async(save))
+    assert calls == ["saved"]
+    asyncio.run(app.dispatch_async(callback(tree, "reset")))
+    assert not calls
+
+
+def test_worker_checks_callback_signature_and_restores_context_after_render_error():
+    button = element("button")
+    with pytest.raises(TypeError, match="one captured value"):
+        WorkerApp(lambda: button.on("click", lambda a, b: None)).start()
+    with pytest.raises(TypeError, match="render function"):
+        button.on("click", lambda: None)
+    with pytest.raises(TypeError, match="one-argument"):
+        WorkerApp(lambda: button.on("click", lambda: None, value=lit("id"))).start()
+    with pytest.raises(TypeError, match="only to Python callbacks"):
+        button.on("click", SendPatch("editor", "reset", 1), value=lit("id"))
+
+
+def test_malformed_callback_cannot_invoke_a_registered_handler():
+    seen = []
+    app = WorkerApp(lambda: element("input").on("input", seen.append))
+    tree = app.start()["tree"]
+    for detail in (None, {}, {"id": []}):
+        with pytest.raises(ValueError, match="Unknown Python handler"):
+            app.dispatch({"type": "spaday:handler", "detail": detail})
+    for value in ("a", "ab"):
+        app.dispatch(callback(tree, "input", value=value))
     assert seen == ["a", "ab"]
 
 
