@@ -14,6 +14,9 @@ importers:
       '@playwright/test':
         specifier: ^1.65.1
         version: 1.65.2
+      '@rollup/browser':
+        specifier: ^3.30.0
+        version: 3.30.0
       '@types/css-tree':
         specifier: ^3.2.0
         version: 3.2.0
@@ -472,6 +475,9 @@ packages:
     resolution: {integrity: sha512-YCNiTHPXCL7V3SOXfjAW27WcmwhqtInvsSbz8by1nRKZ7n6/GGgZfXtEx2ALLs+yUpiMptPFCT9V4HskTVw8Tg==}
     engines: {node: '>=20'}
     hasBin: true
+
+  '@rollup/browser@3.30.0':
+    resolution: {integrity: sha512-4nRvRGMjGXUBgAwW71QTbBiQBnsVZWpEXS9ExBXTippMxk2tTXNPQTnZCBqrqZIaiifD9KrNPkLfjgHm+8UbfQ==}
 
   '@sindresorhus/merge-streams@4.0.0':
     resolution: {integrity: sha512-tlqY9xq5ukxTUZBmoOp+m61cqwQD5pHJtFY3Mn8CA8ps6yghLH/Hw8UPdqg4OLmFW3IFlcXnQNmo/dh8HzXYIQ==}
@@ -1767,6 +1773,8 @@ snapshots:
   '@playwright/test@1.65.2':
     dependencies:
       playwright: 1.65.2
+
+  '@rollup/browser@3.30.0': {}
 
   '@sindresorhus/merge-streams@4.0.0': {}
 

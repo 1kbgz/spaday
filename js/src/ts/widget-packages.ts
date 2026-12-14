@@ -1,4 +1,5 @@
 import { parse } from "es-module-lexer/minimal/js";
+import { rollup } from "@rollup/browser";
 import * as css from "css-tree";
 import type { AnyModel } from "./widget-transport";
 
@@ -28,6 +29,13 @@ interface Registry {
   sources: Sources;
   importVersions: Map<string, string | undefined>;
   runtime?: { version: string; widget: unknown; exports: object };
+  nativeMaps?: boolean;
+  linking: Promise<void>;
+  importModule(
+    specifier: unknown,
+    parent: string,
+    options?: ImportCallOptions,
+  ): Promise<unknown>;
   resolve(specifier: unknown, parent: string): string;
 }
 const key = Symbol.for("spaday.notebook.packages");
@@ -40,13 +48,22 @@ const registry = (globals[key] ??= {
   urls: new Map(),
   sources: new Map(),
   importVersions: new Map(),
+  linking: Promise.resolve(),
+  async importModule(value, parent, options) {
+    let url = String(value);
+    if (![...this.urls.values()].includes(url)) {
+      const target = resolvePath(url, parent, this.imports);
+      if (!this.urls.has(target))
+        await linkAssets([target], this.sources, this.imports);
+      url = this.urls.get(target)!;
+    }
+    return import(/* @vite-ignore */ url, options);
+  },
   resolve(value, parent) {
     const specifier = String(value);
     if ([...this.urls.values()].includes(specifier)) return specifier;
     const target = resolvePath(specifier, parent, this.imports);
-    const urls = prepareAssets([target], this.sources, this.imports);
-    registerUrls(urls);
-    return urls.get(target)!;
+    return assets(this.sources, this.imports).resolve(target);
   },
 });
 const base = (spec: PackageSpec) =>
@@ -54,6 +71,7 @@ const base = (spec: PackageSpec) =>
 const helper = 'globalThis[Symbol.for("spaday.notebook.packages")]';
 const RUNTIME = "@1kbgz/spaday";
 const RUNTIME_URL = "https://spaday.invalid/notebook/runtime.js";
+const JS = "text/javascript";
 
 function resolvePath(
   specifier: string,
@@ -74,6 +92,28 @@ function resolvePath(
       return target + specifier.slice(name.length);
   }
   throw new Error(`Notebook package has no import mapping for ${specifier}`);
+}
+
+function appendImportMap(imports: Record<string, string>): void {
+  const script = document.createElement("script");
+  script.type = "importmap";
+  script.textContent = JSON.stringify({ imports });
+  document.head.appendChild(script);
+}
+
+/** Chromium and WebKit accept import maps added after modules load; Firefox rejects them. */
+async function probeImportMaps(): Promise<boolean> {
+  const name = `spaday-probe-${crypto.randomUUID()}`;
+  const url = URL.createObjectURL(new Blob(["export default 1"], { type: JS }));
+  try {
+    appendImportMap({ [name]: url });
+    await import(/* @vite-ignore */ name);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 function requestAssets(
@@ -128,39 +168,185 @@ function requestAssets(
   });
 }
 
-/** Prepare reachable graphs atomically; dynamic imports use the same path when requested. */
-function prepareAssets(
+// A module may itself await import(), so linking cannot wait on the package load queue.
+// Serializing graph preparation keeps concurrent imports from evaluating a module twice.
+function linkAssets(
   entries: string[],
   sources: Sources,
   imports: Map<string, string>,
-): Map<string, string> {
-  const urls = new Map(registry.urls);
+) {
+  const job = registry.linking.then(() =>
+    assets(sources, imports).link(entries),
+  );
+  registry.linking = job.catch(() => {});
+  return job;
+}
+
+function assets(sources: Sources, imports: Map<string, string>) {
+  const urls = new Map<string, string>();
+  const lookup = (url: string) => urls.get(url) ?? registry.urls.get(url);
+  const native = registry.nativeMaps === true;
+  const mapped: Record<string, string> = {};
   const visiting = new Set<string>();
+  const created: string[] = [];
   const decoder = new TextDecoder();
-  const blob = (data: string | Uint8Array, type: string) =>
-    URL.createObjectURL(
+  const blob = (data: string | Uint8Array, type: string) => {
+    const objectUrl = URL.createObjectURL(
       new Blob(
         [typeof data === "string" ? data : new Uint8Array(data).buffer],
         { type },
       ),
     );
-  const asset = (url: string): string => {
-    const existing = urls.get(url);
-    if (existing) return existing;
+    created.push(objectUrl);
+    return objectUrl;
+  };
+  const file = (url: string) => {
     const path = new URL(url);
-    const fragment = path.hash;
     path.search = "";
     path.hash = "";
-    const file = sources.get(path.href);
-    if (!file) throw new Error(`Notebook package is missing ${url}`);
+    const found = sources.get(path.href);
+    if (!found) throw new Error(`Notebook package is missing ${url}`);
+    return found;
+  };
+  const isJs = (url: string) => file(url).type === JS;
+  function rewrite(
+    source: string,
+    url: string,
+    link: (target: string) => string,
+  ) {
+    const edits: [number, number, string][] = [];
+    for (const entry of parse(source)[0]) {
+      if (entry.d === -2)
+        edits.push([
+          entry.s,
+          entry.e,
+          `({url:${JSON.stringify(url)},resolve:s=>${helper}.resolve(s,${JSON.stringify(url)})})`,
+        ]);
+      else if (entry.d >= 0)
+        edits.push([
+          entry.ss,
+          entry.d,
+          `((s,o)=>${helper}.importModule(s,${JSON.stringify(url)},o))`,
+        ]);
+      else
+        edits.push([
+          entry.s - 1,
+          entry.e + 1,
+          JSON.stringify(link(resolvePath(entry.n!, url, imports))),
+        ]);
+    }
+    for (const [start, end, replacement] of edits.sort((a, b) => b[0] - a[0]))
+      source = source.slice(0, start) + replacement + source.slice(end);
+    return source;
+  }
+
+  // Blob URLs cannot refer to one another until their contents are final.
+  // Bundle just the cycle. Each original module gets a facade with live exports.
+  async function cycle(members: string[]) {
+    const modules = new Set(members);
+    const build = await rollup({
+      input: members,
+      treeshake: false,
+      preserveEntrySignatures: "strict",
+      onwarn(warning, warn) {
+        if (warning.code !== "CIRCULAR_DEPENDENCY") warn(warning);
+      },
+      plugins: [
+        {
+          name: "spaday",
+          resolveId(id) {
+            return modules.has(id) ? id : { id: asset(id), external: true };
+          },
+          load(id) {
+            return rewrite(
+              decoder.decode(file(id).data),
+              id,
+              (target) => target,
+            );
+          },
+        },
+      ],
+    });
+    try {
+      const { output } = await build.generate({
+        format: "es",
+        manualChunks: () => "cycle",
+      });
+      // One entry can contain the entire cycle, with other entries re-exporting it.
+      const chunks = new Map(
+        output
+          .filter((c) => c.type === "chunk")
+          .map((c) => ["./" + c.fileName, c.code]),
+      );
+      const emitted = new Map<string, string>();
+      function emit(name: string): string {
+        const existing = emitted.get(name);
+        if (existing) return existing;
+        let code = chunks.get(name)!;
+        for (const entry of [...parse(code)[0]].reverse()) {
+          if (entry.n && chunks.has(entry.n))
+            code = code.slice(0, entry.s) + emit(entry.n) + code.slice(entry.e);
+        }
+        const result = blob(code, JS);
+        emitted.set(name, result);
+        return result;
+      }
+      for (const chunk of output)
+        if (chunk.type === "chunk" && chunk.facadeModuleId)
+          urls.set(chunk.facadeModuleId, emit("./" + chunk.fileName));
+    } finally {
+      await build.close();
+    }
+  }
+
+  // Visit dependencies before their importers, grouping cycles with Tarjan's algorithm.
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const pending: string[] = [];
+  const onStack = new Set<string>();
+  let counter = 0;
+  const strong = async (url: string): Promise<void> => {
+    index.set(url, counter);
+    low.set(url, counter++);
+    pending.push(url);
+    onStack.add(url);
+    const source = decoder.decode(file(url).data);
+    let self = false;
+    for (const entry of parse(source)[0]) {
+      if (entry.d !== -1) continue;
+      const target = resolvePath(entry.n!, url, imports);
+      if (target === url) self = true;
+      if (lookup(target) || !isJs(target)) continue;
+      if (!index.has(target)) {
+        await strong(target);
+        low.set(url, Math.min(low.get(url)!, low.get(target)!));
+      } else if (onStack.has(target))
+        low.set(url, Math.min(low.get(url)!, index.get(target)!));
+    }
+    if (low.get(url) !== index.get(url)) return;
+    const members = new Set<string>();
+    let member: string;
+    do {
+      member = pending.pop()!;
+      onStack.delete(member);
+      members.add(member);
+    } while (member !== url);
+    if (members.size === 1 && !self)
+      urls.set(url, blob(rewrite(source, url, asset), JS) + new URL(url).hash);
+    else await cycle([...members].reverse());
+  };
+  const asset = (url: string): string => {
+    const existing = lookup(url);
+    if (existing) return existing;
+    const source = file(url);
     if (visiting.has(url)) {
-      if (file.type === "text/javascript") return url;
-      throw new Error(`Circular CSS import in notebook package: ${url}`);
+      if (source.type === JS && native) return url;
+      throw new Error(`Circular import in notebook package: ${url}`);
     }
     visiting.add(url);
     let result: string;
-    if (file.type === "text/css") {
-      const tree = css.parse(decoder.decode(file.data), {
+    if (source.type === "text/css") {
+      const tree = css.parse(decoder.decode(source.data), {
         parseCustomProperty: true,
       });
       const resolveCss = (value: string) =>
@@ -178,57 +364,54 @@ function prepareAssets(
           if (first?.type === "String") first.value = resolveCss(first.value);
         }
       });
-      result = blob(css.generate(tree), file.type);
-    } else if (file.type === "text/javascript") {
-      let source = decoder.decode(file.data);
-      const edits: [number, number, string][] = [];
-      for (const entry of parse(source)[0]) {
-        if (entry.d === -2) {
-          edits.push([
-            entry.s,
-            entry.e,
-            `({url:${JSON.stringify(url)},resolve:s=>${helper}.resolve(s,${JSON.stringify(url)})})`,
-          ]);
-        } else if (entry.d >= 0) {
-          edits.push([
-            entry.ss,
-            entry.d,
-            `(async(s,o)=>import(${helper}.resolve(s,${JSON.stringify(url)}),o))`,
-          ]);
-        } else {
-          const target = resolvePath(entry.n!, url, imports);
-          asset(target);
-          edits.push([entry.s - 1, entry.e + 1, JSON.stringify(target)]);
-        }
-      }
-      for (const [start, end, replacement] of edits.sort((a, b) => b[0] - a[0]))
-        source = source.slice(0, start) + replacement + source.slice(end);
-      result = blob(source, file.type);
-    } else result = blob(file.data, file.type);
-    if (fragment) result += fragment;
+      result = blob(css.generate(tree), source.type);
+    } else if (source.type === JS) {
+      const code = rewrite(decoder.decode(source.data), url, (target) => {
+        const resolved = asset(target);
+        return native && isJs(target) ? target : resolved;
+      });
+      result = blob(code, JS);
+    } else result = blob(source.data, source.type);
+    result += new URL(url).hash;
     visiting.delete(url);
+    if (native && source.type === JS) mapped[url] = result;
     urls.set(url, result);
     return result;
   };
-  try {
-    for (const url of entries) asset(url);
-    return urls;
-  } catch (error) {
-    for (const [url, objectUrl] of urls)
-      if (!registry.urls.has(url)) URL.revokeObjectURL(objectUrl.split("#")[0]);
+  function publish() {
+    if (Object.keys(mapped).length) appendImportMap(mapped);
+    for (const [url, value] of urls) registry.urls.set(url, value);
+  }
+  function discard(error: unknown): never {
+    for (const objectUrl of created) URL.revokeObjectURL(objectUrl);
     throw error;
   }
-}
-
-function registerUrls(urls: Map<string, string>): void {
-  const added = [...urls].filter(([url]) => !registry.urls.has(url));
-  if (added.length) {
-    const map = document.createElement("script");
-    map.type = "importmap";
-    map.textContent = JSON.stringify({ imports: Object.fromEntries(added) });
-    document.head.appendChild(map);
-  }
-  registry.urls = urls;
+  return {
+    resolve(url: string) {
+      try {
+        // import.meta.resolve is synchronous. Leave JS linking to import() when
+        // the browser cannot install a map for a previously unseen cycle.
+        if (!native && isJs(url)) return url;
+        const result = asset(url);
+        publish();
+        return result;
+      } catch (error) {
+        return discard(error);
+      }
+    },
+    async link(entries: string[]) {
+      try {
+        for (const url of entries) {
+          if (lookup(url)) continue;
+          if (!native && isJs(url)) await strong(url);
+          else asset(url);
+        }
+        publish();
+      } catch (error) {
+        discard(error);
+      }
+    },
+  };
 }
 
 async function load(model: AnyModel, specs: PackageSpec[]): Promise<void> {
@@ -291,10 +474,11 @@ async function load(model: AnyModel, specs: PackageSpec[]): Promise<void> {
       data: new TextEncoder().encode(
         `export const { ${names} } = ${helper}.runtime.exports;`,
       ),
-      type: "text/javascript",
+      type: JS,
     });
   }
-  const urls = prepareAssets(
+  registry.nativeMaps ??= await probeImportMaps();
+  await linkAssets(
     fresh.flatMap((spec) =>
       spec.assets.map(([, path]) => new URL(path, base(spec)).href),
     ),
@@ -305,7 +489,7 @@ async function load(model: AnyModel, specs: PackageSpec[]): Promise<void> {
   registry.imports = imports;
   registry.importVersions = importVersions;
   registry.libraries = libraries;
-  registerUrls(urls);
+  const urls = registry.urls;
   for (const spec of fresh) {
     const loaded = (async () => {
       for (const [kind, path] of spec.assets) {
