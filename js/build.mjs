@@ -34,6 +34,10 @@ const BUNDLES = [
     entryPoints: ["src/ts/widget.ts"],
     outfile: "dist/cdn/widget.js",
     loader: { ".wasm": "binary" },
+    // Notebook modules arrive at runtime. Preserve their import(url, options)
+    // calls even though esbuild can't inspect the import attributes.
+    supported: { "import-attributes": true },
+    logOverride: { "unsupported-dynamic-import": "debug" },
   },
 ];
 

@@ -294,7 +294,9 @@ async function packageHarness(page) {
             ? "text/javascript"
             : path.endsWith(".css")
               ? "text/css"
-              : "image/svg+xml",
+              : path.endsWith(".json")
+                ? "application/json"
+                : "image/svg+xml",
         });
         chunks.push(...bytes);
       }
@@ -396,6 +398,117 @@ test("prepares only reachable modules and defers optional dependencies until imp
     await page.evaluate(async () => (await loadOptional("./child.js")).answer),
   ).toBe(42);
   await page.evaluate(() => disposeLazy());
+});
+
+test("keeps native ESM cycle semantics: live bindings, hoisting, TDZ, default, and export-star", async ({
+  page,
+}) => {
+  await packageHarness(page);
+  const result = await page.evaluate(async () => {
+    // index imports a, a imports b, b imports a back: b evaluates first, before any of a runs.
+    const model = packageModel(
+      { name: "esm-cycle", id: "esm-cycle", assets: [["js", "index.js"]] },
+      {
+        "index.js": `
+          import { increment } from "./a.js";
+          import * as b from "./b.js";
+          const before = b.counter;
+          const readBack = increment();
+          globalThis.cycleProbe = {
+            early: b.early,
+            earlyDefault: b.earlyDefault,
+            property: b.property,
+            tdz: b.tdz,
+            before,
+            readBack,
+            after: b.counter,
+            readAfter: b.readCounter(),
+            keys: Object.keys(b),
+            hasDefault: "default" in b,
+          };
+        `,
+        "a.js": `
+          import { readCounter } from "./b.js";
+          export let counter = 0;
+          export function increment() { counter += 1; return readCounter(); }
+          export function hoisted() { return "hoisted"; }
+          export default function () { return "default"; }
+        `,
+        "b.js": `
+          import fallback, { counter, hoisted } from "./a.js";
+          export * from "./a.js";
+          export const early = hoisted();
+          export const earlyDefault = fallback();
+          export let tdz = "none";
+          try { counter; } catch (error) { tdz = error.constructor.name; }
+          export const property = { counter: "key" };
+          export function readCounter() { return counter; }
+        `,
+      },
+    );
+    const dispose = await loadPackage(model);
+    dispose();
+    return cycleProbe;
+  });
+  expect(result).toEqual({
+    early: "hoisted",
+    earlyDefault: "default",
+    property: { counter: "key" },
+    tdz: "ReferenceError",
+    before: 0,
+    readBack: 1,
+    after: 1,
+    readAfter: 1,
+    keys: [
+      "counter",
+      "early",
+      "earlyDefault",
+      "hoisted",
+      "increment",
+      "property",
+      "readCounter",
+      "tdz",
+    ],
+    hasDefault: false,
+  });
+});
+
+test("concurrent dynamic imports share a cycle with async initialization and local bindings", async ({
+  page,
+}) => {
+  await packageHarness(page);
+  const result = await page.evaluate(async () => {
+    const model = packageModel(
+      { name: "async-cycle", id: "async-cycle", assets: [["js", "index.js"]] },
+      {
+        "index.js": `
+          const [first, second] = await Promise.all([import("./a.js"), import("./a.js")]);
+          globalThis.asyncCycle = [first === second, first.result, first.ns.read(), globalThis.runs];
+        `,
+        "a.js": `
+          import { read } from "./b.js";
+          export * as ns from "./b.js";
+          import { base } from "./base.js";
+          const { default: data } = await import("./data.json", { with: { type: "json" } });
+          export const value = base + (await import("./offset.js")).offset + data.extra;
+          function plusOne(read) { return read + 1; }
+          export const result = plusOne(read());
+          globalThis.runs = (globalThis.runs || 0) + 1;
+        `,
+        "base.js": "export const base = 1;",
+        "data.json": '{"extra":1} ',
+        "offset.js": "export const offset = 1;",
+        "b.js": `
+          import { value } from "./a.js";
+          export function read() { return value; }
+        `,
+      },
+    );
+    const dispose = await loadPackage(model);
+    dispose();
+    return asyncCycle;
+  });
+  expect(result).toEqual([true, 4, 3, 1]);
 });
 
 test("a package bundle imports the runtime that renders its widgets", async ({
@@ -511,3 +624,29 @@ for (const firstVersion of [undefined, "2.0.0"]) {
     else expect(result.error).toContain("conflicting imports for shared");
   });
 }
+
+test("a side-effect-only entry shares its cycle with a named entry", async ({
+  page,
+}) => {
+  await packageHarness(page);
+  const value = await page.evaluate(async () => {
+    const model = packageModel(
+      {
+        name: "side-effects",
+        id: "side-effects",
+        assets: [["js", "index.js"]],
+      },
+      {
+        "index.js":
+          'import "./b.js"; import { value } from "./a.js"; globalThis.sideEffects = [value, globalThis.count];',
+        "a.js": 'import "./b.js"; export const value = 7;',
+        "b.js":
+          'import "./a.js"; globalThis.count = (globalThis.count || 0) + 1;',
+      },
+    );
+    const dispose = await loadPackage(model);
+    dispose();
+    return globalThis.sideEffects;
+  });
+  expect(value).toEqual([7, 1]);
+});
