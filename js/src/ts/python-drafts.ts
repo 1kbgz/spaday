@@ -1,4 +1,4 @@
-import { bindings, type Snapshot, type View } from "./python";
+import { bindings, matching, type Snapshot, type View } from "./python";
 
 type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 type TextField = HTMLInputElement | HTMLTextAreaElement;
@@ -22,7 +22,8 @@ export function drafts(
   const versions = new Map<Control, number>();
   const drafts = new Map<TextField, Draft>();
   let composing: EventTarget | null = null;
-  for (const field of root.querySelectorAll<Control>(
+  for (const field of matching<Control>(
+    root,
     "input[name], textarea[name], select[name]",
   )) {
     if (field.closest("[data-python-resource]") !== root) continue;
@@ -199,7 +200,7 @@ export function drafts(
   );
 
   // A blur can restore a rejected field between the pointer press and click.
-  for (const form of root.querySelectorAll("form[data-python]")) {
+  for (const form of matching(root, "form[data-python]")) {
     if (form.closest("[data-python-resource]") !== root) continue;
     const params = bindings(form).submit?.params;
     if (!params) continue;
@@ -288,10 +289,11 @@ export function drafts(
       }
       return true;
     },
-    capture(params: string[], submit: boolean) {
+    capture(params: string[], submit: boolean, optional: string[] = []) {
       const args: Record<string, string> = {};
       for (const name of params) {
         const field = fields.get(name);
+        if (!field && optional.includes(name)) continue;
         if (!field) throw Error("Missing resource field: " + name);
         args[name] = field.value;
       }

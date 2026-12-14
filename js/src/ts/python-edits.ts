@@ -1,5 +1,6 @@
 import {
   bindings,
+  matching,
   type Binding,
   type Edit,
   type Snapshot,
@@ -22,11 +23,17 @@ interface Command {
   preview?: Snapshot;
   clear: () => void;
 }
+interface Issue {
+  path: (string | number)[];
+  code: string;
+  message: string;
+}
 interface Result {
   ok: boolean;
   message?: string;
   state?: Published;
   fields?: string[];
+  issues?: Issue[];
 }
 
 function snapshot(value: unknown): value is Published {
@@ -59,8 +66,8 @@ export function resource(root: HTMLElement, view: View, config: Resource) {
   let confirmed: Published | undefined;
   let displayed = store.get(key) as Snapshot;
   let unresolved = false;
-  const status = (kind: string, message = "") =>
-    store.set(key + "Status", { kind, message });
+  const status = (kind: string, message = "", issues: Issue[] = []) =>
+    store.set(key + "Status", { kind, message, issues });
   const changed = () => {
     if (store.get(key + "Status.kind") !== "error")
       status(
@@ -94,7 +101,7 @@ export function resource(root: HTMLElement, view: View, config: Resource) {
     accept(store.get(source));
     if (!queue.length && confirmed && displayed !== confirmed)
       render(confirmed);
-    root.inert = !confirmed || unresolved;
+    view.setBlocked(root, !confirmed || unresolved);
   }
 
   const headers = (): Record<string, string> =>
@@ -123,6 +130,7 @@ export function resource(root: HTMLElement, view: View, config: Resource) {
       message: data.message,
       state,
       fields: data.fields,
+      issues: data.issues,
     };
   }
   const storageKey = (outcome: Outcome) =>
@@ -135,7 +143,7 @@ export function resource(root: HTMLElement, view: View, config: Resource) {
     );
   function block(message: string) {
     unresolved = true;
-    root.inert = true;
+    view.setBlocked(root, true);
     status("error", message);
   }
   const storageError =
@@ -153,7 +161,7 @@ export function resource(root: HTMLElement, view: View, config: Resource) {
     // Resolve each distinct receipt once. Keep the resource locked until every
     // lookup succeeds, including when several controls share a command.
     const outcomes = new Map<string, Outcome>();
-    for (const el of root.querySelectorAll("[data-python]")) {
+    for (const el of matching(root, "[data-python]")) {
       if (el.closest("[data-python-resource]") !== root) continue;
       for (const { outcome } of Object.values(bindings(el))) {
         if (outcome) outcomes.set(storageKey(outcome), outcome);
@@ -259,10 +267,18 @@ export function resource(root: HTMLElement, view: View, config: Resource) {
         render(confirmed!);
         for (const name of result.fields ?? [])
           form.fields.get(name)?.setAttribute("aria-invalid", "true");
+        for (const { path } of result.issues ?? []) {
+          if (!path.length) continue;
+          const field =
+            form.fields.get(path.join(".")) ?? form.fields.get(String(path[0]));
+          field?.setAttribute("aria-invalid", "true");
+        }
         const suffix = skipped
           ? " " + (config.cancelled || "Later changes were cancelled.")
           : "";
-        status("error", (result.message || "Change rejected.") + suffix);
+        const reason =
+          result.message || result.issues?.[0]?.message || "Change rejected.";
+        status("error", reason + suffix, result.issues);
         return;
       }
       command.clear();
@@ -302,7 +318,11 @@ export function resource(root: HTMLElement, view: View, config: Resource) {
     if (form.composing || locked() || unresolved || (source && !confirmed))
       return;
     if (!form.commit(el, !!queue.length)) return;
-    const args = form.capture(binding.params, event.type === "submit");
+    const args = form.capture(
+      binding.params,
+      event.type === "submit",
+      binding.optional,
+    );
     if (!args || locked()) return;
     for (const field of form.fields.values())
       field.removeAttribute("aria-invalid");

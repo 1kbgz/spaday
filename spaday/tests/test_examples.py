@@ -111,7 +111,8 @@ def test_pyodide_example_round_trips_a_transports_edit_into_a_tree_patch():
     assert snapshot["type"] == "snapshot"
     assert pyodide.authoritative.count == 0
 
-    message = pyodide.app.dispatch({"type": "spaday:patch", "detail": {"model": "counter", "field": "increment", "value": 1}})
+    click = snapshot["tree"]["slots"]["default"][-1]["events"]["click"]
+    message = pyodide.app.dispatch({"type": click["event"], "detail": {"id": click["detail"]["fields"]["id"]["value"]}})
 
     assert pyodide.authoritative.count == 1
     assert message["patch"]["ops"]

@@ -32,7 +32,6 @@ def limit_message(requested, limit):
 
 
 class Show(BaseModel, extra="forbid"):
-    name: str
     sold: StrictInt = Field(default=0, ge=0, le=CAPACITY)
     tickets: StrictInt = Field(default=0, ge=0)
 
@@ -45,19 +44,27 @@ class Show(BaseModel, extra="forbid"):
     def set_tickets(self, tickets: TicketCount):
         self.tickets = count_adapter.validate_python(tickets)
 
+    @property
+    def remaining(self):
+        return CAPACITY - self.sold - self.tickets
+
+    @property
+    def total(self):
+        return self.tickets * PRICE
+
     def snapshot(self):
         limit = CAPACITY - self.sold
         count = self.tickets
         return {
             "sold": self.sold,
             "tickets": self.tickets,
-            "remaining": CAPACITY - self.sold - self.tickets,
-            "total": count * PRICE,
+            "remaining": self.remaining,
+            "total": self.total,
             "view": {
                 "seats": ["sold" if i < self.sold else "selected" if i < self.sold + count else "" for i in range(CAPACITY)],
-                "available": max(0, limit - count),
+                "available": max(0, self.remaining),
                 "full": not limit,
-                "at_limit": count >= limit,
+                "at_limit": self.remaining <= 0,
                 "book": f"Book {tickets_text(count)}" if 0 < count <= limit else "Book tickets",
                 "hint": f"Choose 0 to {limit} tickets." if limit else "Sold out. Reset this show or choose the other time.",
             },
@@ -85,15 +92,3 @@ async def preview(value, state):
     if tickets > limit:
         return limit_message(tickets, limit)
     return f"{tickets_text(tickets)} for ${tickets * PRICE}. Press Enter or leave the field to update."
-
-
-RELATIVE = (Show.add_ticket, Show.remove_ticket)
-EDITS = (*RELATIVE, Show.set_tickets)
-DOM = (select_guest, preview)
-
-
-def resolve(receiver, handler, allowed):
-    for method in allowed:
-        if method.__name__ == handler:
-            return method.__get__(receiver) if receiver is not None else method
-    raise ValueError(f"Unknown handler: {handler}")

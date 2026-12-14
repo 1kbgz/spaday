@@ -34,14 +34,30 @@ def _schedule(awaitable, signal):
     return Promise.new(start)
 
 
-def register(*, events=(), edits=(), restore=None, invalid="Invalid value."):
+def restore_models(models):
+    """Use only the public model's fields. A snapshot can include derived display values."""
+
+    def restore(key, state):
+        model = models[key]
+        aliases = model.model_config.get("validate_by_alias", True)
+        data = {}
+        for name, field in model.model_fields.items():
+            alias = field.validation_alias if aliases else None
+            data[name if alias is None else alias] = state[name]
+        return model.model_validate(data)
+
+    return restore
+
+
+def register(*, events=(), edits=(), restore=None, invalid="Invalid value.", qualified=False):
     """Register public handlers once per page. Only synchronous events receive a live DOM event."""
     if edits and not restore:
         raise TypeError("Browser edits require a restore function")
     if any(iscoroutinefunction(fn) for fn in edits):
         raise TypeError("Browser edits must be synchronous")
-    callbacks = {fn.__name__: fn for fn in events}
-    methods = {fn.__name__: fn for fn in edits}
+    attribute = "__qualname__" if qualified else "__name__"
+    callbacks = {getattr(fn, attribute): fn for fn in events}
+    methods = {getattr(fn, attribute): fn for fn in edits}
     if len(callbacks.keys() | methods.keys()) != len(events) + len(edits):
         raise ValueError("Browser handler names must be unique")
 

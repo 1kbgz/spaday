@@ -53,7 +53,11 @@ order and sales, while the guest name stays in the tab where you entered it. Com
 the [bindings](./python_handlers/app.py) for the two pages.
 
 ```python
-mount("button", "+").on("click", show.add_ticket)
+show = mount.model(name, HostShow(name=name))
+
+mount("button", "+").bind("disabled", show.locked | show.view.at_limit).on("click", show.add_ticket)
+element("output").text(concat("$", show.total))
+
 tickets = mount("input", name="tickets").draft(select=True)
 tickets.on("input", preview, run="browser", into=hint)
 tickets.on("change", show.set_tickets)
@@ -92,6 +96,166 @@ Logging in again ends the previous session in that browser profile. Use separate
 for the North viewer and South editor. Sessions last one hour. Restarting the server
 clears all bookings and invalidates the printed links.
 
+### Bind a model to the page
+
+`mount.model(key, instance)` uses the public dictionary returned by
+`instance.snapshot()` to check field names while building the page. Pass the
+model to `mount.resource(panel, model)` to group its controls. Keys cannot contain dots because dots separate
+store paths. Use brackets for fields that share a name with a Python method,
+such as `show["to_dict"]`. The model can be a plain Python class or a
+Pydantic model. Its methods work directly with `.on()`.
+
+```python
+show = mount.model("matinee", HostShow(name="matinee"))
+element("b").bind("textContent", show.tickets)
+element("i").bind("className", show.view.seats[0])
+mount("button", "−").bind("disabled", show.locked | (show.tickets == 0)).on("click", show.remove_ticket)
+```
+
+These references read the current browser store. A preview, confirmation or
+rollback updates them together. The runtime supplies `locked` and `editing`.
+Model references are read-only. Submit edits through handlers so the host can
+check them.
+
+Use `==`, `!=`, `&`, `|` and `~` to build conditions. Put parentheses around
+comparisons. Use `concat()` for reactive text and `cond()` for choices. Python
+truth tests and f-strings would run when building the page, so the adapter
+rejects them. For other calculations, publish a Python property in
+`snapshot()`. For example, [Show](./python_handlers/shared.py) computes
+`total` and `remaining` on the same model in the browser and on the host.
+
+### Share a model within a theatre
+
+Create one `Shared` collection on the host. Both pages bind to it. The host
+chooses the theatre from the signed-in session, so the same button edits
+different orders at North and South.
+
+```python
+from spaday.examples.python_handlers.app import HostShow
+from spaday.examples.python_handlers.shared import SHOWS, Show
+from spaday.python_handlers import Mount, Reject, Shared
+
+
+def validate_order(show):
+    if show.remaining < 0:
+        raise Reject(tickets="Choose fewer tickets.")
+
+
+shows = Shared(
+    {name: HostShow(name=name) for name in SHOWS},
+    owner=lambda session: session.tenant,
+    write=lambda session: session.write,
+    relative=(Show.add_ticket, Show.remove_ticket),
+    validate=validate_order,
+)
+
+mount = Mount()
+show = shows.bind(mount, "matinee")
+add_ticket = mount("button", "+").on("click", show.add_ticket)
+```
+
+### Connect a Starlette app
+
+The [Starlette host](../python_handlers/starlette.py) serves commands, identity
+checks and read-only WebSocket updates. Install the `examples` extra for this
+adapter. The core Python bindings and the browser runtime remain independent
+of Starlette.
+
+For the shared show above, finish building the page and register the host.
+Here `current(connection)` looks up the active session from a cookie for both
+HTTP requests and sockets. It returns the same session object throughout a
+login and `None` after logout. Give each login a distinct `generation` string.
+
+```python
+from starlette.applications import Starlette
+
+from spaday import element
+from spaday.python_handlers.starlette import Host
+
+root = mount.page(element("section", add_ticket, element("output").text(show.tickets)))
+host = Host(mount, current=current)
+app = Starlette(routes=[*page_routes, *host.routes], lifespan=host.lifespan)
+```
+
+Supply your page and asset routes in `page_routes`. With one shared model,
+the page owns its controls. `mount.page` sets the store path, command URL and
+session checks. In the authenticated page route, render the page with
+`host.bootstrap(session, page=root, tree="inline", layout="installed")`.
+This connects the socket and commands to the same login. To preview edits in
+browser Python, use `Mount(browser=shared)` when building the page and add
+`*browser_routes(mount)` to the Starlette routes as described below.
+`host.bootstrap` uses the mount's runtime by default.
+
+Use a fresh `Mount` for each page build, including retries after an error.
+Reuse the finished tree when serving a new session. Several views can share one host. Use `host.runtime(other_mount, ...)`
+to check an alternate view against the host's collection and registered
+methods before passing its runtime to `host.bootstrap`. The box office does
+this for its browser and server views.
+
+For several models, group each one's controls with the corresponding model
+reference. Each panel gets independent drafts and a command queue. For example,
+build these panels on a fresh mount.
+
+```python
+mount = Mount()
+
+
+def panel(name):
+    show = shows.bind(mount, name)
+    button = mount("button", "+").on("click", show.add_ticket)
+    feedback = element("p").text(mount.status(show).message)
+    return mount.resource(element("section", button, feedback), show)
+
+
+root = mount.page(element("main", panel("matinee"), panel("evening")))
+```
+
+Use `Host.connected` in an expression to display connection status. A panel
+bound with `mount.model` stays local. The explicit `key=`, `source=` and
+`commands=` form of `mount.resource` still works for custom endpoints.
+On logout, remove the login from the session lookup and call
+`await host.disconnect(session)` to close its sockets. The host publishes
+only `snapshot()` values and revisions to readers with the same owner.
+
+The [box office](./python_handlers/app.py) uses three optional synchronous
+callbacks. `guard(command)` checks the booking ID before the method runs
+and again before commit. It must return `True` both times.
+`committed(command, result)` records the sale and returns a private confirmation.
+The model has already changed when this callback runs. An exception here cannot
+undo the sale. Save the receipt before any work that could fail so a retry
+can find the original confirmation.
+`rejected(command, message, fields)` returns the explanation and affected
+fields for a validation failure. These callbacks run on the host. Put work
+that needs to await a result in the model method or validator.
+
+For a different HTTP backend, call `Shared.apply` after checking the session,
+origin, generation and request shape. Only pass `args` and `revision` from
+the request body.
+
+```python
+snapshot, result = await shows.apply(mount, handler, session=session, current=lambda: current(request), args=body["args"], revision=body["revision"])
+```
+
+Each method edits a private copy. For a Pydantic model, Spaday validates the
+updated fields together, including nested models, before calling the optional
+sync or async `validate` function. A plain Python class can use `validate`
+on its own. Use models that can be rebuilt from their fields with distinct
+string aliases. Shared Pydantic models reject `PrivateAttr` because rebuilding
+the model would reset it. For host-only state, use a declared field and omit
+it from `snapshot()`. Keep session data and external effects outside the model.
+Validation errors include public fields and list or tuple indexes. Spaday omits dynamic
+dictionary keys and excluded fields from error paths.
+
+A successful edit returns the public snapshot with a new revision and the
+method's return value. The host keeps the result private. If validation
+raises `Reject`, the host sends the issues and the confirmed snapshot
+back to that tab. The runtime restores the last confirmed values and drops
+queued edits that depended on the rejected change.
+
+Only the listed relative methods may start from a newer revision. Every
+method must still pass the final permission and revision checks after async
+work. This pilot keeps state in one server event loop. Restarting clears it.
+
 ### Styling the box office
 
 The [styles](./python_handlers/styles.py) use the same `--spa-*` theme tokens as
@@ -117,21 +281,97 @@ order. Spaday receives ordinary CSS strings through `styles=`.
 
 ### Using the experimental Python handler adapter
 
-The app supplies [Python bindings](./python_handlers/app.py), a [browser entry
-point](./python_handlers/browser.py) and a [public model](./python_handlers/shared.py).
-Spaday ships the JavaScript adapter and manages PyScript callbacks. The record picker
-is a separate component package. Its label and event are part of its public interface.
+Choose the execution context once when building the view. Pass an ordinary
+function or a bound method to `.on()`. A `run=` argument overrides the default
+for that event. A handler that cannot run there raises an error when you build
+the page.
 
-A server-only page can use the same adapter without loading PyScript. This example
-assumes the host has registered a Python function named `rename(title)` at
-`POST /edit/rename` and serves the installed assets under `/js`.
+| Mount                                     | Default                                       |
+| ----------------------------------------- | --------------------------------------------- |
+| `Mount()`                                 | Server Python                                 |
+| `Mount(browser=words)`                    | Browser Python from the public `words` module |
+| `Mount(browser=shared, default="server")` | Server Python with explicit browser events    |
+
+The [word counter](./word_count/__init__.py) needs only browser Python. Run
+`python -m uvicorn spaday.examples.word_count:app`, open `http://127.0.0.1:8000/`
+and type in the text area. After Python loads you can disconnect and keep typing.
+The [handlers](./word_count/words.py) read the live DOM event and select text
+synchronously. This example needs no model or command endpoint.
+
+```python
+from spaday import element
+from spaday.examples.word_count import words
+from spaday.python_handlers import Mount
+from spaday.python_handlers.starlette import browser_routes
+
+mount = Mount(browser=words)
+draft = mount("textarea", id="draft", rows=8).on("input", words.count)
+select = mount("button", "Select all").on("click", words.select_all)
+root = mount.page(element("section", draft, element("output"), select))
+routes = [*page_routes, *browser_routes(mount)]
+```
+
+Pass `page=root` and `**mount.runtime()` to `bootstrap`. Spaday loads PyScript
+only for pages with browser handlers. After building the page, `browser_routes`
+serves the selected module at `/words.py`. **The entire file is public.** Keep
+credentials and host code in a separate module. Browser handlers must be public,
+importable functions or methods in the selected module. Pass several finished
+mounts to `browser_routes` to serve each file once. With other servers, serve
+the same files at the site root.
+
+### Show browser Python startup progress
+
+Server actions and native controls work while PyScript downloads. Browser-only
+controls wait for Python. A shared control also waits for its first snapshot.
+To display progress or a load error, bind a status element to `python.status`.
+The word counter supplies `store={"python": {}}` to `bootstrap` to enable
+reactive bindings on a page without other state.
+
+```python
+element("p", role="status").bind("textContent", "python.status")
+```
+
+A failed PyScript download or module import updates the status immediately.
+For a stalled download the status suggests what to check after 30 seconds.
+A late registration still enables the controls. Remounting the same view
+reuses the page's interpreter and handler registry. Reload the page to
+change modules or retry a failed download.
+
+### Restore a model for a browser edit
+
+The [box office](./python_handlers/app.py) uses one [public module](./python_handlers/shared.py)
+for local previews and shared edits. Spaday detects Pydantic classes and
+helpers such as `TypeAdapter` in the module's globals. For other dependencies
+or imports inside functions, pass the complete list to `mount.runtime(packages=...)`.
+
+For a bound Pydantic model, include every public model field by name in
+`snapshot()` with a value the model accepts as input. Spaday applies simple
+validation aliases and rebuilds the public model for each browser edit. For
+example, it validates `sold` and `tickets` on `Show`, then recomputes the
+total and seat labels after the edit.
+The host subclass keeps the show name and booking method on the server.
+For plain classes, custom projections or complex aliases, define a synchronous
+function in your public module that takes `(key, state)` and returns a fresh
+model. Pass that function to `mount.runtime(restore=...)`.
+
+The host selects the theatre and the current show from the session and command
+URL. `Shared.apply` calls `mount.resolve` to bind the registered method to
+the working copy. A method
+without a binding has no command URL. On a shared resource, a browser method
+also registers a host command. The browser previews the change and the host
+validates it. A browser edit that raises `ValueError` displays the configured
+`invalid` message. Other exceptions display a generic failure.
+
+A server-only title editor can use the same API. Assume the host defines
+`rename(title)`, serves the installed assets under `/js` and accepts
+`POST /edit/note.rename`.
 
 ```python
 from spaday import element
 from spaday.bootstrap import bootstrap
-from spaday.python_handlers import Mount, runtime
+from spaday.python_handlers import Mount
 
-mount = Mount(server={rename: "rename"})
+mount = Mount()
 editor = element(
     "article",
     mount("input", name="title").draft().on("change", rename),
@@ -145,29 +385,38 @@ html = bootstrap(
     tree="inline",
     layout="installed",
     store={"published": {"title": "Original", "revision": 3}},
-    **runtime(),
+    **mount.runtime(),
 )
 ```
 
 - Each resource owns its named fields, drafts and command queue. Use one unique
   key per resource and one control per field name. The draft keeps local text until
-  change. Each command captures just the named parameters in its Python signature.
+  change. Each command captures named parameters in its Python signature as
+  strings. Missing controls use Python defaults when available. A present
+  control with no text sends an empty string. Variadic parameters capture no
+  fields. Commands with positional-only parameters fail at binding time.
 - The adapter posts `{"args": {"title": "Revised"}, "revision": 3}`. The host
   authenticates, validates, commits and returns
   `{"state": {"title": "Revised", "revision": 4}}`.
   A rejection returns an HTTP error with the current state,
-  `message` and any invalid field names in `fields`. Revisions increase on each commit.
+  `message` and any invalid field names in `fields`. It can also return
+  `issues` with a `path`, `code` and public `message` per error. Bind to
+  `noteStatus.issues` for the full list. Revisions increase on each commit.
   An optional `view` object holds derived display values. The adapter exposes
   `note.locked`, `note.editing`, `noteStatus.message` and `noteStatus.kind`.
 - For a session-bound page, provide a `generation` store value and an identity URL to
   `mount.page`. Commands include `X-Generation`. The host still resolves the user,
   permissions and tenant. An exclusive command with an `Outcome` uses a private
   receipt ID. If the reply is lost, the adapter asks the host for the result.
-- For browser Python, pass `entry`, `files` and `packages` to `runtime()`. The
-  browser entry registers public functions once per page with `spaday_browser.register`.
-  Live callbacks run synchronously. Input previews receive the text and a snapshot,
-  can await work, and publish only the latest result into the specified store field.
-  Browser edits are synchronous methods on a restored copy of the public model.
+- A browser input handler with `into=` receives the captured text and a snapshot.
+  Use `.draft()` on the named input to track pending edits. A preview can await work.
+  Only the latest result can update the specified store field. Browser edits run
+  synchronously on a restored copy of the public model.
+- Existing explicit handler maps and the standalone `runtime(entry=..., files=...)`
+  helper still support a custom browser entry point. With explicit maps,
+  `Shared.apply` resolves only server names attached to controls on the page.
+  The owning resource comes from the control, even when the mapped name
+  differs from the method name.
 
 This adapter targets installed, bootstrapped pages. Spaday's ordinary `.on()` API is
 unchanged. From `js/`, run `pnpm exec playwright test tests/python-handlers.spec.js`

@@ -11,29 +11,48 @@ const test = base.extend({
         `
 import json, socket, uvicorn
 from spaday.examples.python_handlers.app import create_app
+from spaday.examples.python_handlers import shared
+from spaday.examples.word_count import editor, mount as counter
+from spaday.python_handlers.starlette import browser_routes
 from spaday import element
 from spaday.bootstrap import bootstrap
-from spaday.python_handlers import Mount, runtime
+from spaday.python_handlers import Mount, Shared
 from starlette.responses import HTMLResponse
 from starlette.routing import Route
 
 app = create_app()
 
 async def notes(request):
-    def rename(title):
+    def rename(title, suffix="!", *items, prefix="optional", **extra):
         return title
-    mount = Mount(server={rename: "rename"})
-    editor = element("article",
-        mount("input", name="title").draft().on("change", rename),
+    mount = Mount()
+    title = mount("input", name="title").draft().on("change", rename)
+    editor = title if "single" in request.query_params else element("article",
+        element("input", name="prefix", type="hidden", value=""),
+        title,
         element("output").bind("textContent", "note.title"),
         element("aside").bind("textContent", "noteStatus.message"),
+        element("small").bind("textContent", "noteStatus.issues.0.code"),
     )
+    if "inert" in request.query_params:
+        editor.prop("inert", True)
     mount.resource(editor, key="note", source="published", commands="/edit/")
-    root = mount.page(element("div", editor))
-    return HTMLResponse(bootstrap(page=root, tree="inline", layout="installed", **runtime(),
+    root = mount.page(editor)
+    return HTMLResponse(bootstrap(page=root, tree="inline", layout="installed", **mount.runtime(),
         store={"published": {"title": "Original", "revision": 3}}))
 
+async def single(request):
+    mount = Mount(browser=shared)
+    shows = Shared({"order": shared.Show()}, owner=lambda user: user, write=lambda user: True)
+    order = shows.bind(mount, "order")
+    root = mount.page(mount("button", "+").on("click", order.add_ticket))
+    return HTMLResponse(bootstrap(page=root, tree="inline", layout="installed",
+        store={"board": {}, "generation": None}, **mount.runtime(elements=("delayed-widget",))))
+
+app.routes.append(Route("/single", single))
 app.routes.append(Route("/notes", notes))
+app.routes.append(Route("/words", editor))
+app.routes.extend(browser_routes(counter))
 sock = socket.socket()
 sock.bind(("127.0.0.1", 0))
 print(json.dumps([f"http://127.0.0.1:{sock.getsockname()[1]}", {tenant if write else "Viewer": token for token, (tenant, write) in app.state.accounts.items()}]))
@@ -194,9 +213,10 @@ test("a server-only title editor uses its own fields and endpoint without PyScri
 }) => {
   const requests = [];
   page.on("request", (req) => requests.push(req.url()));
-  await page.route("**/edit/rename", (route) => {
+  await page.route("**/edit/note.rename", (route) => {
     const { args, revision } = route.request().postDataJSON();
-    expect(Object.keys(args)).toEqual(["title"]);
+    expect(Object.keys(args)).toEqual(["title", "prefix"]);
+    expect(args.prefix).toBe("");
     const ok = args.title !== "";
     return route.fulfill({
       status: ok ? 200 : 422,
@@ -204,8 +224,13 @@ test("a server-only title editor uses its own fields and endpoint without PyScri
         ? { state: { title: args.title, revision: revision + 1 } }
         : {
             state: { title: "Original", revision },
-            fields: ["title"],
-            message: "Title required",
+            issues: [
+              {
+                path: ["title", 0],
+                code: "required",
+                message: "Title required",
+              },
+            ],
           },
     });
   });
@@ -215,15 +240,36 @@ test("a server-only title editor uses its own fields and endpoint without PyScri
   await title.fill("");
   await title.blur();
   await expect(page.locator("aside")).toHaveText("Title required");
+  await expect(page.locator("small")).toHaveText("required");
   await expect(title).toHaveValue("Original");
   await expect(title).toHaveAttribute("aria-invalid", "true");
   await title.fill("Revised");
   await title.blur();
   await expect(page.locator("output")).toHaveText("Revised");
   await expect(title).not.toHaveAttribute("aria-invalid");
+  await expect(page.locator("small")).toHaveText("");
   expect(
     requests.filter((url) => /pyscript|spaday_browser|bridge\.js/.test(url)),
   ).toEqual([]);
+});
+
+test("a single input can be the page and resource root", async ({
+  pilot,
+  page,
+}) => {
+  await page.route("**/edit/note.rename", (route) => {
+    const { args, revision } = route.request().postDataJSON();
+    expect(args).toEqual({ title: "Revised" });
+    return route.fulfill({
+      json: { state: { title: "REVISED", revision: revision + 1 } },
+    });
+  });
+  await page.goto(pilot.origin + "/notes?single");
+  const input = page.getByRole("textbox");
+  await expect(input).toHaveValue("Original");
+  await input.fill("Revised");
+  await input.blur();
+  await expect(input).toHaveValue("REVISED");
 });
 
 test("a server acknowledgement preserves text typed while the first edit was pending", async ({
@@ -320,6 +366,153 @@ test("an interrupted composition does not freeze the next edit", async ({
   await addTicket(page);
   await total(page, 1);
 });
+
+test("a PyScript startup failure leaves server and native controls usable", async ({
+  pilot,
+}) => {
+  const page = await (await pilot.session("North"))("/server");
+  await expect(page.locator("#runtime")).toContainText(
+    "Could not load PyScript",
+  );
+  await addTicket(page);
+  await total(page, 1);
+  await page.locator("summary").click();
+  await page.locator("#native").click();
+  await expect(page.locator(".practice output").first()).toHaveText("1");
+  await expect(page.locator("#local")).toHaveJSProperty("inert", true);
+  await page.goto(pilot.origin + "/");
+  await expect(tickets(page)).toHaveJSProperty("inert", true);
+});
+
+test("a stalled PyScript startup does not block rendering or repeat on remount", async ({
+  pilot,
+  page,
+}) => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let loads = 0;
+  await page.route("https://pyscript.net/**", async (route) => {
+    loads++;
+    await gate;
+    await route.fulfill({ contentType: "text/javascript", body: "" });
+  });
+  await pilot.login(page.context(), "North");
+  await page.addInitScript(() => {
+    document.addEventListener("spaday:ready", (event) => {
+      window.view = event.detail;
+    });
+  });
+  try {
+    await page.goto(pilot.origin + "/server", { waitUntil: "commit" });
+    await expect(page.locator("#runtime")).toHaveText(
+      "Starting browser Python…",
+    );
+    await expect.poll(() => loads).toBe(1);
+    await addTicket(page);
+    await total(page, 1);
+    await page.evaluate(async () => {
+      const { mount, Store } = await import("/js/cdn/index.js");
+      const tree = await (await fetch("/server/tree.json")).json();
+      window.oldStore = view.store;
+      const store = new Store({ generation: oldStore.get("generation") });
+      view.dispose();
+      const root = mount(document.body, tree, store);
+      document.dispatchEvent(
+        new CustomEvent("spaday:ready", { detail: { root, store } }),
+      );
+    });
+    await expect(page.locator("#local")).toHaveJSProperty("inert", true);
+  } finally {
+    release();
+  }
+  await page.evaluate(async () => {
+    const { register } = await import("/js/cdn/python.js");
+    register(() => ({ state: { tickets: 1 } }));
+  });
+  await expect(page.locator("#runtime")).toHaveText("Browser Python ready");
+  await expect(page.locator("#local")).toHaveJSProperty("inert", false);
+  expect(await page.evaluate(() => oldStore.get("python.status"))).toBe(
+    "Starting browser Python…",
+  );
+  expect(loads).toBe(1);
+});
+
+test("a startup timeout explains stalled dependencies and allows late registration", async ({
+  pilot,
+  page,
+}) => {
+  await page.clock.install();
+  await page.route("https://pyscript.net/**", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: 'dispatchEvent(new CustomEvent("py:progress", {detail:"Loading files"}));',
+    }),
+  );
+  await page.goto(pilot.origin + "/words");
+  const status = page.getByRole("status").filter({ hasText: "Python" });
+  await expect(status).toContainText("Loading browser Python files");
+  await page.clock.fastForward(31000);
+  await expect(status).toContainText("Check the Python file routes");
+  await expect(page.locator("textarea")).toHaveJSProperty("inert", true);
+  await page.evaluate(async () => {
+    const { register } = await import("/js/cdn/python.js");
+    register(() => {});
+  });
+  await expect(page.locator("textarea")).toHaveJSProperty("inert", false);
+  await expect(status).toHaveCount(0);
+});
+
+test("a shared snapshot preserves an inert resource", async ({
+  pilot,
+  page,
+}) => {
+  await page.goto(pilot.origin + "/notes?inert");
+  await expect(page.locator("output")).toHaveText("Original");
+  await expect(page.locator("article")).toHaveJSProperty("inert", true);
+});
+
+for (const first of ["snapshot", "python"]) {
+  test(`PyScript startup waits for the page root and both dependencies with ${first} first`, async ({
+    pilot,
+    page,
+  }) => {
+    await page.route("https://pyscript.net/**", (route) => route.abort());
+    await page.addInitScript(() => {
+      document.addEventListener("spaday:mounted", (event) => {
+        window.mounted = event.detail;
+      });
+      document.addEventListener("spaday:ready", (event) => {
+        window.view = event.detail;
+      });
+    });
+    await page.goto(pilot.origin + "/single", { waitUntil: "commit" });
+    await page.waitForFunction(() => !!window.mounted);
+    const button = page.locator("button");
+    await expect(button).toHaveJSProperty("inert", true);
+    await page.evaluate(() =>
+      customElements.define("delayed-widget", class extends HTMLElement {}),
+    );
+    await page.waitForFunction(() => !!window.view);
+    await expect(button).toHaveJSProperty("inert", true);
+    const publish = () =>
+      page.evaluate(() =>
+        view.store.set("board.order", { revision: 0, sold: 0, tickets: 0 }),
+      );
+    const register = () =>
+      page.evaluate(async () => {
+        const { register } = await import("/js/cdn/python.js");
+        register(() => {});
+      });
+    const [start, finish] =
+      first === "snapshot" ? [publish, register] : [register, publish];
+    await start();
+    await expect(button).toHaveJSProperty("inert", true);
+    await finish();
+    await expect(button).toHaveJSProperty("inert", false);
+  });
+}
 
 test("a failed browser handler cannot enqueue a command or leak its exception", async ({
   pilot,
@@ -641,6 +834,67 @@ test.describe("main-thread Python", () => {
     "Requires the public PyScript runtime",
   );
   test.setTimeout(90000);
+
+  test("a missing dependency reports a startup error without rendering a traceback", async ({
+    pilot,
+    page,
+  }) => {
+    await page.route("**/words.py", (route) =>
+      route.fulfill({ body: "import missing_word_dependency\n" }),
+    );
+    await page.goto(pilot.origin + "/words");
+    await expect(page.locator("section p")).toContainText("Check packages=", {
+      timeout: 45000,
+    });
+    await expect(page.locator("textarea")).toHaveJSProperty("inert", true);
+    await expect(page.locator("body")).not.toContainText("Traceback");
+    await expect(page.locator("body")).not.toContainText(
+      "missing_word_dependency",
+    );
+  });
+
+  test("a warm remount reuses Python offline without a second handler", async ({
+    pilot,
+  }) => {
+    const page = await (await pilot.session("North", true))();
+    await page.evaluate(async () => {
+      window.tree = await (await fetch("/tree.json")).json();
+    });
+    await page.context().setOffline(true);
+    await page.evaluate(async () => {
+      const { mount, Store } = await import("/js/cdn/index.js");
+      const store = new Store({ local: view.store.get("local"), write: true });
+      view.dispose();
+      const root = mount(document.body, tree, store);
+      document.dispatchEvent(
+        new CustomEvent("spaday:ready", { detail: { root, store } }),
+      );
+    });
+    await expect(page.locator("#runtime")).toHaveText("Browser Python ready");
+    await page.locator("summary").click();
+    await page.locator("#local").click();
+    await expect(page.locator(".practice output").last()).toHaveText("1");
+  });
+
+  test("a browser-only word counter handles live events offline", async ({
+    pilot,
+    page,
+  }) => {
+    await page.goto(pilot.origin + "/words");
+    const text = page.getByRole("textbox");
+    await text.fill("Hello", { timeout: 30000 });
+    await expect(page.locator("output")).toHaveText("1 word · 5 characters");
+    await page.context().setOffline(true);
+    await text.fill("three little words");
+    await expect(page.locator("output")).toHaveText("3 words · 18 characters");
+    await page.getByRole("button", { name: "Select all" }).click();
+    await expect(text).toBeFocused();
+    expect(
+      await text.evaluate((el) => [el.selectionStart, el.selectionEnd]),
+    ).toEqual([0, 18]);
+    await text.press("Backspace");
+    await expect(page.locator("output")).toHaveText("0 words · 0 characters");
+  });
 
   test("acknowledging the visible preview keeps the next draft valid", async ({
     pilot,

@@ -1,5 +1,5 @@
 // This module is only imported by pages opting into Python handlers.
-import { attachController, registerHandler, type Store } from "./index.js";
+import { attachController, registerHandler, Store } from "./index.js";
 import { resource } from "./python-edits";
 
 interface Outcome {
@@ -16,6 +16,7 @@ export interface Binding {
   run: "browser" | "server";
   prevent: boolean;
   params: string[] | null;
+  optional?: string[];
   into?: string;
   concurrency: "queue" | "exclusive" | "latest";
   clear: string[];
@@ -39,19 +40,85 @@ export interface View {
   generation?: string;
   expire: () => void;
   dispatch: () => Dispatch | undefined;
+  setBlocked: (el: HTMLElement, value: boolean) => void;
 }
 
 let dispatch: Dispatch | undefined;
+let status = "Starting browser Python…";
 const listeners = new Set<() => void>();
+const startup = new AbortController();
+
+function report(message: string) {
+  status = message;
+  for (const update of listeners) update();
+}
 
 /** PyScript imports this exact module. The interpreter owns one registry for the page. */
 export function register(callback: Dispatch) {
-  dispatch?.destroy?.();
+  startup.abort();
+  if (dispatch !== callback) dispatch?.destroy?.();
   dispatch = callback;
-  for (const ready of listeners) ready();
+  report("Browser Python ready");
 }
+
+function fail(message: string) {
+  if (startup.signal.aborted) return;
+  startup.abort();
+  report(message);
+}
+
+/** Only fixed messages cross into the store. Tracebacks belong in the console. */
+export function startupFailed(dependency: boolean) {
+  fail(
+    dependency
+      ? "Browser Python import failed. Check packages= and the public module, then reload."
+      : "Browser Python could not start its handlers. Check the console and reload.",
+  );
+}
+
+function start(script: HTMLScriptElement) {
+  const { signal } = startup;
+  let stalled =
+    "Browser Python is taking longer than expected. Check PyScript access and reload.";
+  const timer = setTimeout(() => fail(stalled), 30000);
+  signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  // PyScript reports progress but does not reject its ready promise on a failed download.
+  window.addEventListener(
+    "py:progress",
+    (event) => {
+      switch ((event as CustomEvent).detail) {
+        case "Loading files":
+          report("Loading browser Python files…");
+          stalled =
+            "Browser Python files are taking too long. Check the Python file routes and reload.";
+          break;
+        case "Loaded files":
+          report("Loading browser Python dependencies…");
+          stalled =
+            "Browser Python dependencies are taking too long. Check packages= and network access, then reload.";
+          break;
+      }
+    },
+    { signal },
+  );
+  // An explicit entry may schedule its own registration after its script finishes.
+  if (!script.hasAttribute("src"))
+    script.addEventListener("py:done", () => startupFailed(false), { signal });
+  // Do not hold up the bootstrap or server actions while a remote module loads.
+  const core = "https://pyscript.net/releases/2026.7.2/core.js";
+  void import(core).catch(() =>
+    fail("Could not load PyScript. Check network access and reload."),
+  );
+}
+
+const script = document.querySelector<HTMLScriptElement>(
+  "script[type=py][data-spaday-python]",
+);
+if (script) start(script);
+
 window.addEventListener("pagehide", (event) => {
   if (!event.persisted) {
+    startup.abort();
     dispatch?.destroy?.();
     dispatch = undefined;
   }
@@ -61,6 +128,16 @@ const routes = new WeakMap<
   Element,
   (event: Event, el: Element, binding: Binding) => void
 >();
+// A single control can also be the page or the resource boundary.
+export function matching<T extends HTMLElement = HTMLElement>(
+  root: HTMLElement,
+  selector: string,
+) {
+  const matches = [...root.querySelectorAll<T>(selector)];
+  if (root.matches(selector)) matches.unshift(root as T);
+  return matches;
+}
+
 export function bindings(el: Element): Record<string, Binding> {
   return JSON.parse(el.getAttribute("data-python") ?? "{}");
 }
@@ -77,7 +154,7 @@ registerHandler("spaday.python", (event, element) => {
 
 interface Page {
   root: HTMLElement;
-  store: Store;
+  store?: Store;
   dispose?: () => void;
 }
 function mount(page: Page) {
@@ -91,7 +168,10 @@ function mount(page: Page) {
   return () => controller.abort();
 }
 
-function setup({ root, store, dispose }: Page, controller: AbortController) {
+function setup(
+  { root, store = new Store(), dispose }: Page,
+  controller: AbortController,
+) {
   const options = JSON.parse(root.dataset.pythonMount!);
   const { signal } = controller;
   const generation = store.get("generation") as string | undefined;
@@ -134,11 +214,46 @@ function setup({ root, store, dispose }: Page, controller: AbortController) {
       );
     void check();
   }
-  const view = { store, generation, signal, expire, dispatch: () => dispatch };
+  const pending = new Set<HTMLElement>();
+  let needsBrowser = false;
+  for (const el of matching(root, "[data-python]")) {
+    if (!el.closest("[data-python-resource]"))
+      throw Error("Python handlers require a resource");
+    const handlers = Object.values(bindings(el));
+    if (!handlers.some((b) => b.run === "browser")) continue;
+    needsBrowser = true;
+    if (
+      !dispatch &&
+      !el.inert &&
+      !el.hasAttribute("data-python-mixed") &&
+      handlers.every((b) => b.run === "browser") &&
+      !el.querySelector(
+        "[data-python], button, input, textarea, select, a[href]",
+      )
+    )
+      pending.add(el);
+  }
+
+  // A single control can be waiting for both browser Python and a shared snapshot.
+  const blocked = new Set<HTMLElement>();
+  const setBlocked = (el: HTMLElement, value: boolean) => {
+    if (value) {
+      if (!el.inert || pending.has(el)) blocked.add(el);
+      el.inert = true;
+    } else if (blocked.delete(el)) {
+      el.inert = pending.has(el);
+    }
+  };
+  const view = {
+    store,
+    generation,
+    signal,
+    expire,
+    dispatch: () => dispatch,
+    setBlocked,
+  };
   const keys = new Set<string>();
-  for (const el of root.querySelectorAll<HTMLElement>(
-    "[data-python-resource]",
-  )) {
+  for (const el of matching(root, "[data-python-resource]")) {
     const config = JSON.parse(el.dataset.pythonResource!);
     if (keys.has(config.key))
       throw Error("Duplicate Python resource: " + config.key);
@@ -146,43 +261,23 @@ function setup({ root, store, dispose }: Page, controller: AbortController) {
     routes.set(el, resource(el, view, config));
     signal.addEventListener("abort", () => routes.delete(el), { once: true });
   }
-  const controls = [...root.querySelectorAll<HTMLElement>("[data-python]")];
-  for (const el of controls) {
-    if (!el.closest("[data-python-resource]"))
-      throw Error("Python handlers require a resource");
+  if (!needsBrowser) return;
+  for (const el of pending) el.inert = true;
+  const update = () => {
+    if (dispatch) {
+      for (const el of pending) el.inert = blocked.has(el);
+      pending.clear();
+      listeners.delete(update);
+    }
+    store.set("python.status", status);
+  };
+  if (!dispatch) {
+    listeners.add(update);
+    signal.addEventListener("abort", () => listeners.delete(update), {
+      once: true,
+    });
   }
-  const needsBrowser = controls.some((el) =>
-    Object.values(bindings(el)).some((b) => b.run === "browser"),
-  );
-  if (needsBrowser) {
-    const ready = () => {
-      store.set(
-        "python.status",
-        dispatch ? "Browser Python ready" : "Starting browser Python…",
-      );
-      for (const el of controls) {
-        if (Object.values(bindings(el)).every((b) => b.run === "browser"))
-          el.inert = !dispatch;
-      }
-    };
-    listeners.add(ready);
-    ready();
-    const timer = setTimeout(() => {
-      if (!dispatch)
-        store.set(
-          "python.status",
-          "Python unavailable. Check PyScript access and reload.",
-        );
-    }, 30000);
-    signal.addEventListener(
-      "abort",
-      () => {
-        listeners.delete(ready);
-        clearTimeout(timer);
-      },
-      { once: true },
-    );
-  }
+  update();
 }
 
 document.addEventListener("spaday:ready", (event) => {

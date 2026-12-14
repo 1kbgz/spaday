@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+from collections.abc import Callable
 from functools import lru_cache
 from typing import Any, ClassVar, Union
 
@@ -421,11 +422,22 @@ class Component:
         )
         return self
 
-    def on(self, event: str, action: Action, *, capture: bool | None = None, once: bool | None = None, passive: bool | None = None) -> Self:
+    def on(
+        self,
+        event: str,
+        action: Action | Callable,
+        *,
+        value: Expr | None = None,
+        capture: bool | None = None,
+        once: bool | None = None,
+        passive: bool | None = None,
+    ) -> Self:
         """Bind a declarative :class:`~spaday.actions.Action` to a DOM event (e.g. ``"click"``).
 
         The action is serialized as data and interpreted in the browser when the event fires — no
-        round-trip to Python.
+        round-trip to Python. Inside a WorkerApp or Widget render function you can
+        also pass a Python callback. Its optional single argument receives the control
+        value, or the result of the expression passed as ``value=``.
 
         ``capture``, ``once`` and ``passive`` are optional DOM listener options. ``None`` preserves
         the browser default; explicit ``False`` is retained. Capture observes non-bubbling events
@@ -433,7 +445,13 @@ class Component:
         Rebinding this event replaces its action and options. A replaced once-only listener is armed again.
         """
         if not isinstance(action, Action):
-            raise TypeError(f"event action must be an Action, got {type(action).__name__}")
+            if not callable(action):
+                raise TypeError(f"event action must be an Action, got {type(action).__name__}")
+            from ._callbacks import bind
+
+            action = bind(action, value)
+        elif value is not None:
+            raise TypeError("value= applies only to Python callbacks")
         return self._on(event, action.to_dict(), capture=capture, once=once, passive=passive)
 
     def on_wire(self, event: str, action: object, *, capture: bool | None = None, once: bool | None = None, passive: bool | None = None) -> Self:
@@ -503,8 +521,10 @@ class Component:
         self._check_text_binding(prop)
         binding: dict[str, Any]
         if isinstance(field, Expr):
+            if mode == "two-way" and field._read_only:
+                raise ValueError("Model bindings are read-only. Use an event handler to submit edits.")
             reference = field.to_dict()
-            if reference.get("expr") not in ("field", "item", "scope"):
+            if not field._read_only and reference.get("expr") not in ("field", "item", "scope"):
                 raise ValueError("bind requires a field, item, or scope reference; use compute for derived values")
             binding = {"field": reference["name"], "mode": mode} if reference["expr"] == "field" else {"compute": reference, "mode": mode}
         else:

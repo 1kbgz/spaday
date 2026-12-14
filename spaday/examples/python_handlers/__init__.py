@@ -1,1 +1,1 @@
-"""Example-local Python bindings for Starlette and main-thread PyScript."""
+"""Movie tickets with shared Python handlers in Starlette and PyScript."""

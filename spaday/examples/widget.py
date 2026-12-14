@@ -40,3 +40,21 @@ def demo() -> Widget:
     widget = Widget(build())
     widget.on_intent(lambda content: print("intent from browser:", content))
     return widget
+
+
+def word_count() -> Widget:
+    """Display a live word count computed by the notebook kernel."""
+    words = 0
+
+    def count(text):
+        nonlocal words
+        words = len(text.split())
+
+    def render():
+        return element(
+            "section",
+            element("textarea", **{"aria-label": "Your text"}).on("input", count),
+            element("output").text(f"{words} word" if words == 1 else f"{words} words"),
+        )
+
+    return Widget(render)
