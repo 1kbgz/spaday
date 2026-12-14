@@ -51,8 +51,9 @@ register their custom elements five times or transfer five copies of the package
 
 After installing the packages and loading the notebook host, WebAwesome controls can render offline
 in JupyterLab and JupyterLite. Features that fetch external data or optional remote icons still need
-those resources. Package loading requires browser support for multiple import maps and permission
-to load blob modules and styles. Reload the notebook document after upgrading a loaded package.
+those resources. The browser must allow blob modules and styles. In browsers that reject import
+maps after the notebook loads, including Firefox, the widget links modules locally and bundles
+circular imports. Reload the notebook document after upgrading a loaded package.
 Conflicting library versions or custom elements registered outside this loader produce an error.
 
 For package authors, the loader follows relative imports, declared bare import mappings, dynamic
