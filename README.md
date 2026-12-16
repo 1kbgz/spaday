@@ -60,8 +60,10 @@ registers its browser assets with spaday:
 
 - [spaday-blueprint](https://github.com/1kbgz/spaday-blueprint) — [BlueprintUI](https://blueprintui.dev/docs/components).
 - [spaday-calcite](https://github.com/1kbgz/spaday-calcite) — [Calcite Design System](https://developers.arcgis.com/calcite-design-system/components/).
+- [spaday-evangelion](https://github.com/1kbgz/spaday-evangelion) — 47 [Evangelion UI](https://www.ff.bio/ui/evangelion) components with a [live gallery](https://1kbgz.github.io/spaday-evangelion/lite/?example=gallery).
 - [spaday-fluent](https://github.com/1kbgz/spaday-fluent) — [Fluent UI](https://storybooks.fluentui.dev/react/).
 - [spaday-lion](https://github.com/1kbgz/spaday-lion) — [Lion](https://lion.js.org/components/).
+- [spaday-magicui](https://github.com/1kbgz/spaday-magicui) — 79 [Magic UI](https://magicui.design) components with a [live gallery](https://1kbgz.github.io/spaday-magicui/lite/?example=gallery).
 - [spaday-spectrum](https://github.com/1kbgz/spaday-spectrum) — [Adobe Spectrum Web Components](https://opensource.adobe.com/spectrum-web-components/).
 - [spaday-ui5](https://github.com/1kbgz/spaday-ui5) — [UI5](https://ui5.github.io/webcomponents/).
 - [spaday-vaadin](https://github.com/1kbgz/spaday-vaadin) — [vaadin](https://vaadin.com/docs/latest/components).
@@ -84,6 +86,8 @@ registers its browser assets with spaday:
 The [spaday-shoelace](https://github.com/1kbgz/spaday-shoelace) compatibility package installs `spaday-webawesome`.
 
 Select an installed integration by its entry-point name, for example `serve(page, packages=["trees"])`.
+
+Peer authors can use [spaday-shadcn](https://github.com/1kbgz/spaday-shadcn) to expose React components as custom elements from JavaScript.
 
 ## Documentation
 
