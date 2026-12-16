@@ -49,11 +49,13 @@ in the terminal. Each theatre has a matinee and an evening show, each with six s
    that show's sales and order so you can try again.
 
 Open the same page in two tabs. Switch one to **Server Python**. Both tabs see the same
-order and sales, while the guest name stays in the tab where you entered it. Compare
-the [bindings](./python_handlers/app.py) for the two pages.
+order and sales, while the guest name stays in the tab where you entered it.
+Both pages use the same [bindings](./python_handlers/app.py). Each page has
+its own mount and binds the show to the same [shared collection](#share-a-model-within-a-theatre).
 
 ```python
-show = mount.model(name, HostShow(name=name))
+mount = Mount(browser=shared, default=mode)
+show = shows.bind(mount, name)
 
 mount("button", "+").bind("disabled", show.locked | show.view.at_limit).on("click", show.add_ticket)
 element("output").text(concat("$", show.total))
@@ -71,7 +73,8 @@ mount("form", guest, submit).on(
 )
 ```
 
-The mount sets the default. `run=` overrides it for one event. Browser Python previews
+Set `mode` to `"browser"` or `"server"` for each page. `run=` overrides
+that default for one event. Browser Python previews
 edits with the [shared methods](./python_handlers/shared.py). Server Python waits for
 confirmation. The sample name picker uses the live DOM event. The async price preview
 captures the text and the number of sold seats before it starts. Only the latest
@@ -189,8 +192,8 @@ browser Python, use `Mount(browser=shared)` when building the page and add
 Use a fresh `Mount` for each page build, including retries after an error.
 Reuse the finished tree when serving a new session. Several views can share one host. Use `host.runtime(other_mount, ...)`
 to check an alternate view against the host's collection and registered
-methods before passing its runtime to `host.bootstrap`. The box office does
-this for its browser and server views.
+methods before passing its runtime to `host.bootstrap`. The box office example
+uses this approach for its browser and server views.
 
 For several models, group each one's controls with the corresponding model
 reference. Each panel gets independent drafts and a command queue. For example,
@@ -217,7 +220,7 @@ On logout, remove the login from the session lookup and call
 `await host.disconnect(session)` to close its sockets. The host publishes
 only `snapshot()` values and revisions to readers with the same owner.
 
-The [box office](./python_handlers/app.py) uses three optional synchronous
+The [box office example](./python_handlers/app.py) uses three optional synchronous
 callbacks. `guard(command)` checks the booking ID before the method runs
 and again before commit. It must return `True` both times.
 `committed(command, result)` records the sale and returns a private confirmation.
@@ -366,7 +369,7 @@ change modules or retry a failed download.
 
 ### Restore a model for a browser edit
 
-The [box office](./python_handlers/app.py) uses one [public module](./python_handlers/shared.py)
+The [box office example](./python_handlers/app.py) uses one [public module](./python_handlers/shared.py)
 for local previews and shared edits. Spaday detects Pydantic classes and
 helpers such as `TypeAdapter` in the module's globals. For other dependencies
 or imports inside functions, pass the complete list to `mount.runtime(packages=...)`.
