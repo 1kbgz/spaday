@@ -39,3 +39,41 @@ test("Python worker sends intents and incremental DOM patches", async ({
     "preserved",
   );
 });
+
+test("reconnecting during a click keeps Python state and drops the old patch", async ({
+  page,
+}) => {
+  test.skip(!wheel, "set SPADAY_PYODIDE_WHEEL to test the browser wheel");
+  test.setTimeout(180_000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/tests/runtime.html");
+  await page.waitForFunction(() => window.__spaday);
+  const url = new URL("/examples/pyodide-worker.js", page.url());
+  url.searchParams.set("wheel", wheel);
+  if (process.env.TRANSPORTS_PYODIDE_WHEEL)
+    url.searchParams.set(
+      "transports-wheel",
+      process.env.TRANSPORTS_PYODIDE_WHEEL,
+    );
+  const count = await page.evaluate(async (url) => {
+    const { connectWorker } = window.__spaday;
+    const worker = new Worker(url, { type: "module" });
+    const container = document.body.appendChild(document.createElement("div"));
+    try {
+      const first = connectWorker(container, worker);
+      await first.ready;
+      container.querySelector("#increment").click();
+      first.dispose();
+      const second = connectWorker(container, worker);
+      await second.ready;
+      const count = container.querySelector("#count").textContent;
+      second.dispose();
+      return count;
+    } finally {
+      worker.terminate();
+    }
+  }, url.href);
+  expect(count).toBe("1");
+  expect(errors).toEqual([]);
+});

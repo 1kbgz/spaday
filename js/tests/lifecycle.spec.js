@@ -511,7 +511,9 @@ test("replacement during mounted readies only the current root", async ({
     document.addEventListener("spaday:mounted", async (event) => {
       if (replaced) return;
       replaced = true;
-      const { applyPatch } = await import("/js/dist/esm/index.js");
+      const { applyPatch } = await import(
+        new URL("/js/dist/esm/index.js", location.href).href
+      );
       applyPatch(event.detail.root, {
         ops: [{ Replace: { path: [], node: { tag: "section" } } }],
       });

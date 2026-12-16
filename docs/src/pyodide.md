@@ -40,7 +40,39 @@ is in [`js/examples/pyodide.html`](../../js/examples/pyodide.html).
 
 ## Connect your own worker
 
-Wrap a render function and intent handler with `WorkerApp`:
+Pass a render function to `WorkerApp` to run Python callbacks in the worker.
+The same function works with [Widget](notebook.md) in a notebook.
+
+```python
+from spaday import WorkerApp, element
+
+count = 0
+
+
+def increment():
+    global count
+    count += 1
+
+
+def render():
+    return element("button").text(f"Count {count}").on("click", increment)
+
+
+app = WorkerApp(render)
+```
+
+Keep the callback outside `render` to preserve its identity across patches.
+If a render replaces a callback, the worker rejects queued clicks for the
+old callback and the container emits `spaday:error`. For lists, pass the
+row ID to a stable callback with `value=lit(row.id)`.
+
+A zero-argument handler receives no event data. A one-argument handler receives
+the control value. Pass `value=event_prop("shiftKey")` to capture a modifier
+or use `value=event_value("id")` for a custom control. A missing event field
+becomes `None`. Use JSON values only.
+
+For applications that route explicit `SendPatch` actions, supply an intent
+handler as the second argument.
 
 ```python
 from spaday import SendPatch, WorkerApp, element, lit
@@ -62,17 +94,27 @@ def on_intent(intent):
 app = WorkerApp(render, on_intent)
 ```
 
-The worker must send `app.start_json()` after receiving `{type: "start"}` and pass later messages to
-`app.dispatch_json(...)`. On the main thread, initialize spaday's browser runtime and connect the
-worker:
+After a `start` message, return the snapshot from `app.start_json()`.
+For each subsequent message, use `await app.dispatch_json_async(intent_json)`
+for synchronous or asynchronous handlers. The synchronous `app.dispatch_json`
+remains available for synchronous handlers. Send the resulting patches in order.
+Echo the start message's `connection` on responses so a replacement link can
+discard late replies. See the [worker loader](../../js/examples/pyodide-worker.js).
+
+On the main thread, initialize the runtime and connect the worker.
 
 ```javascript
 import { connectWorker, init } from "/js/dist/esm/index.js";
 
 await init({ module_or_path: "/js/dist/pkg/spaday_bg.wasm" });
 const worker = new Worker("/worker.js", { type: "module" });
-await connectWorker(document.querySelector("#app"), worker).ready;
+const link = connectWorker(document.querySelector("#app"), worker);
+await link.ready;
 ```
+
+Call `link.dispose()` on the object returned by `connectWorker` to detach a view.
+This leaves the worker alive for a new connection. Listen for `spaday:error` on
+the container to report handler or capture failures after startup.
 
 Keep DOM and custom-element work on the main thread. Keep Python rendering, state changes, and
 tree diffing in the worker.

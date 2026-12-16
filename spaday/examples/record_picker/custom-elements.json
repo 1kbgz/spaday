@@ -17,6 +17,12 @@
           ],
           "attributes": [
             {
+              "name": "label",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
               "name": "record-id",
               "type": {
                 "text": "string"

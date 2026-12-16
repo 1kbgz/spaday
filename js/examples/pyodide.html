@@ -55,7 +55,12 @@
             document.querySelector("#status").textContent = event.data.message;
           }
         });
-        const link = connectWorker(document.querySelector("#app"), worker);
+        const app = document.querySelector("#app");
+        app.addEventListener("spaday:error", (event) => {
+          console.error(event.detail.error);
+          document.querySelector("#status").textContent = "Python handler failed. Check the console.";
+        });
+        const link = connectWorker(app, worker);
         await link.ready;
         document.documentElement.dataset.ready = "true";
         document.querySelector("#status").textContent = "Python worker ready";
