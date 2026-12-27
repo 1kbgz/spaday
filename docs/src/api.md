@@ -314,7 +314,7 @@ Its runtime import assumes the standalone app is mounted at `/`.
 
 ```{eval-rst}
 .. autoclass:: spaday.WorkerApp
-   :members: start, dispatch, start_json, dispatch_json
+   :members: start, dispatch, dispatch_async, start_json, dispatch_json, dispatch_json_async
 ```
 
 ## Core diff / apply

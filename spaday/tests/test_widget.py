@@ -107,3 +107,91 @@ def test_extension_assets_are_present():
 
 def test_widget_is_lazily_exported_from_the_package():
     assert spaday.Widget is Widget  # resolves via spaday.__getattr__, no eager anywidget import
+
+
+def test_widget_callable_render_updates_only_the_owning_widget():
+    names = []
+
+    def rename(value):
+        names.append(value)
+
+    def render():
+        return element("input", placeholder=names[-1] if names else "").on("change", rename)
+
+    w, other = Widget(render), Widget(render)
+    try:
+        token = w._tree["events"]["change"]["detail"]["fields"]["id"]["value"]
+        message = {"type": "spaday:handler", "detail": {"id": token, "value": "new"}}
+        other._on_msg(other, message, [])
+        assert not names
+        w._on_msg(w, message, [])
+        assert w._tree["props"]["placeholder"]["Str"] == "new"
+        w.update(element("p").text("replaced"))
+        w._on_msg(w, message, [])
+        assert names == ["new"]
+    finally:
+        w.close()
+        other.close()
+
+
+@pytest.mark.parametrize("close", [False, True])
+def test_async_widget_handler_cannot_repaint_after_replacement_or_close(close):
+    import asyncio
+
+    async def run():
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+        calls = []
+
+        async def click():
+            calls.append(True)
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                stopped.set()
+
+        w = Widget(lambda: element("button").text(str(len(calls))).on("click", click))
+        token = w._tree["events"]["click"]["detail"]["fields"]["id"]["value"]
+        for _ in range(2):
+            w._on_msg(w, {"type": "spaday:handler", "detail": {"id": token}}, [])
+        await asyncio.wait_for(started.wait(), 1)
+        if close:
+            w.close()
+        else:
+            w.update(element("p").text("new"))
+        await asyncio.wait_for(stopped.wait(), 1)
+        assert calls == [True]
+        assert w._tree["props"]["textContent"]["Str"] == ("0" if close else "new")
+        w.close()
+
+    asyncio.run(run())
+
+
+def test_widget_reports_callback_errors_and_can_replace_itself():
+    import asyncio
+
+    async def run():
+        finished = []
+        errors = []
+        loop = asyncio.get_running_loop()
+        loop.set_exception_handler(lambda loop, context: errors.append(context["exception"]))
+
+        async def change(value):
+            if value == "fail":
+                raise ValueError("bad input")
+            widget.update(element("p").text("new"))
+            await asyncio.sleep(0)
+            finished.append(value)
+
+        widget = Widget(lambda: element("input").on("input", change))
+        token = widget._tree["events"]["input"]["detail"]["fields"]["id"]["value"]
+        for value in ("fail", "replace"):
+            widget._on_msg(widget, {"type": "spaday:handler", "detail": {"id": token, "value": value}}, [])
+        await asyncio.gather(*widget._callback_tasks, return_exceptions=True)
+        assert finished == ["replace"]
+        assert [str(error) for error in errors] == ["bad input"]
+        assert widget._tree["tag"] == "p"
+        widget.close()
+
+    asyncio.run(run())

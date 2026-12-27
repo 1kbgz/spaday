@@ -15,6 +15,7 @@ import { applyPatch, diff, init, mount, Node, Store, unmount } from "./index";
 import { connectWidget, type AnyModel } from "./widget-transport";
 import { loadWidgetPackages, runtimeHost } from "./widget-packages";
 import { provideWires } from "./wire-context";
+import { forwardCallbacks } from "./worker";
 
 // the spaday wasm core, inlined into this bundle as bytes (esbuild `binary` loader; see build.mjs),
 // so the widget is one self-contained ESM with no separately-synced `_wasm`.
@@ -133,7 +134,11 @@ const widget = {
     };
     for (const name of INTENTS) el.addEventListener(name, forward);
 
+    const stopCallbacks = forwardCallbacks(el, (message) =>
+      model.send(message),
+    );
     return () => {
+      stopCallbacks();
       stateLink();
       stopRequests();
       model.off("change:_tree", onTree);

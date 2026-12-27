@@ -18,13 +18,16 @@ buffers, validated edits, ownership, and commands. The modes are mutually exclus
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Mapping, Sequence
+from inspect import isawaitable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import anywidget
 import traitlets
 
+from ._callbacks import Callbacks
 from .bootstrap import Wire
 from .component import Component
 from .packages import PackageRef, resolve_component_packages
@@ -44,7 +47,12 @@ def _to_node(tree: Tree, design: Design | str | None) -> dict:
 
 
 class Widget(anywidget.AnyWidget):
-    """An anywidget that renders a spaday component tree; `update()` re-syncs it incrementally."""
+    """Render a component tree or a function that builds one.
+
+    Inside a render function, ``.on()`` accepts Python handlers that run in the
+    kernel. Each call triggers a new render. Passing a tree to ``update()``
+    replaces the render function and cancels outstanding callbacks.
+    """
 
     _esm = _ESM
     _tree = traitlets.Dict().tag(sync=True)
@@ -56,7 +64,7 @@ class Widget(anywidget.AnyWidget):
 
     def __init__(
         self,
-        tree: Tree,
+        tree: Tree | Callable[[], Tree],
         state: dict | None = None,
         *,
         design: Design | str | None = None,
@@ -66,6 +74,9 @@ class Widget(anywidget.AnyWidget):
         autosync: bool = True,
         **kwargs: Any,
     ) -> None:
+        self._view_callbacks = None
+        self._callback_tasks = set()
+        self._callback_lock = asyncio.Lock()
         self._channel = None
         self._stop_sync = None
         self._server = None
@@ -92,11 +103,17 @@ class Widget(anywidget.AnyWidget):
                 bundle = bundle_package(package)
                 self._bundles[bundle.descriptor["id"]] = bundle
         self._design = resolved_design
+        if callable(tree):
+            render = cast(Callable[[], Tree], tree)
+            self._view_callbacks = Callbacks(lambda: _to_node(render(), resolved_design))
+            node = self._view_callbacks.render()
+        else:
+            node = _to_node(tree, resolved_design)
         # Pass the synced traits to the constructor so the comm_open message carries them. Set after
         # the comm opens, they arrive as separate updates, and a host that renders before applying
         # them (VS Code) mounts an empty tree with no wires or packages.
         super().__init__(
-            _tree=_to_node(tree, resolved_design),
+            _tree=node,
             _state=dict(state or {}),
             _wires=specs,
             _packages=[bundle.descriptor for bundle in self._bundles.values()],
@@ -115,6 +132,7 @@ class Widget(anywidget.AnyWidget):
         return self._server
 
     def close(self) -> None:
+        self._stop_callbacks()
         channel = getattr(self, "_channel", None)
         if channel is not None:
             channel.close()
@@ -131,7 +149,48 @@ class Widget(anywidget.AnyWidget):
 
     def update(self, tree: Tree) -> None:
         """Replace the rendered tree; the browser applies a minimal diff to the live DOM."""
-        self._tree = _to_node(tree, self._design)
+        node = _to_node(tree, self._design)
+        self._stop_callbacks()
+        self._tree = node
+
+    def _stop_callbacks(self):
+        self._view_callbacks = None
+        for task in getattr(self, "_callback_tasks", ()):
+            if task is not asyncio.current_task(loop=task.get_loop()):
+                task.cancel()
+
+    def _callback_finished(self, task):
+        self._callback_tasks.discard(task)
+        if not task.cancelled() and (error := task.exception()) is not None:
+            task.get_loop().call_exception_handler({"message": "Widget callback failed", "exception": error, "task": task})
+
+    async def _dispatch_callback(self, callbacks, detail):
+        async with self._callback_lock:
+            if callbacks is not self._view_callbacks:
+                return
+            entry = callbacks.lookup(detail)
+            if entry is None:
+                logging.getLogger(__name__).warning("Ignored unknown widget callback")
+                return
+            fn, args = entry
+            result = fn(*args)
+            if isawaitable(result):
+                await result
+            if callbacks is self._view_callbacks:
+                self._tree = callbacks.render()
+
+    def _handle_callback(self, detail):
+        callbacks = self._view_callbacks
+        if callbacks is None:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            asyncio.run(self._dispatch_callback(callbacks, detail))
+        else:
+            task = loop.create_task(self._dispatch_callback(callbacks, detail))
+            self._callback_tasks.add(task)
+            task.add_done_callback(self._callback_finished)
 
     @property
     def state(self) -> dict:
@@ -158,6 +217,9 @@ class Widget(anywidget.AnyWidget):
         self._intent_handlers.append(handler)
 
     def _on_msg(self, _widget: Any, content: Any, _buffers: Any) -> None:
+        if isinstance(content, dict) and content.get("type") == "spaday:handler":
+            self._handle_callback(content.get("detail"))
+            return
         if isinstance(content, dict) and content.get("type") == "spaday:assets":
             request = content.get("request")
             package_id = content.get("package")

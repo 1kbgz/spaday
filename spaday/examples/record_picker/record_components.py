@@ -15,7 +15,10 @@ class RecordPicker(Component):
         tag="record-picker",
         class_name="RecordPicker",
         summary=None,
-        props=(PropertySchema(name="record-id", kind="string", choices=(), default=None, description=None),),
+        props=(
+            PropertySchema(name="label", kind="string", choices=(), default=None, description=None),
+            PropertySchema(name="record-id", kind="string", choices=(), default=None, description=None),
+        ),
         events=("record-selected",),
         slots=(),
     )
@@ -27,6 +30,7 @@ class RecordPicker(Component):
         self,
         *children: Child,
         key: str | None = None,
+        label: str | None = None,
         record_id: str | None = None,
         **props: Any,
     ) -> None:
@@ -34,6 +38,7 @@ class RecordPicker(Component):
             *children,
             key=key,
             props={
+                "label": label,
                 "record-id": record_id,
             },
             **props,
