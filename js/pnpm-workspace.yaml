@@ -5,6 +5,12 @@ allowBuilds:
   '@1kbgz/transports': true
   esbuild: true
 
+<<<<<<< before updating
 # Exempt our own freshly-published package from the minimumReleaseAge install delay.
 minimumReleaseAgeExclude:
   - '@1kbgz/transports'
+=======
+overrides:
+  cross-spawn@6: "^6.0.10"
+  shell-quote@1: "^1.11.0"
+>>>>>>> after updating
