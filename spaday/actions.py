@@ -31,6 +31,8 @@ from typing import Any
 class Expr:
     """A value computed in the browser at event time (a literal, the event's value, ...)."""
 
+    _read_only = False
+
     def to_dict(self) -> dict[str, Any]:
         raise NotImplementedError
 

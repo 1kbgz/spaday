@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { widgetKernel } from "./widget-kernel";
 
 // The spaday anywidget ESM (dist/cdn/widget.js) end-to-end against a fake anywidget model: it mounts a
 // tree, applies a minimal diff when `_tree` changes (live elements preserved), runs the action DSL
@@ -161,4 +162,63 @@ test("widget cleanup aborts pending managed requests", async ({ page }) => {
       return signal.aborted;
     }),
   ).toBe(true);
+});
+
+test("Python callbacks patch both notebook views and detach when a view closes", async ({
+  page,
+}) => {
+  const kernel = await widgetKernel("-u", [
+    "-c",
+    `
+import json,sys
+from spaday.examples.widget import word_count
+widget=word_count()
+for line in sys.stdin:
+    message=json.loads(line)
+    if message:
+        widget._msg_callbacks(widget, message, [])
+    print(json.dumps(widget._tree))
+widget.close()
+`,
+  ]);
+  try {
+    const tree = await kernel.call({});
+    await page.exposeFunction("updateWords", (message) => kernel.call(message));
+    await page.evaluate(async (tree) => {
+      const { widget, fakeModel } = window.__widget;
+      const model = fakeModel({ _tree: tree });
+      window.sent = [];
+      let queue = Promise.resolve();
+      model.send = (message) => {
+        sent.push(message);
+        queue = queue.then(async () =>
+          model.set("_tree", await window.updateWords(message)),
+        );
+      };
+      window.views = [];
+      for (let i = 0; i < 2; i++) {
+        const el = document.body.appendChild(document.createElement("div"));
+        const dispose = await widget.render({ el, model });
+        views.push({ el, dispose });
+      }
+    }, tree);
+    await page.locator("textarea").first().fill("One two");
+    await expect(page.locator("output")).toHaveText(["2 words", "2 words"]);
+    await expect(page.locator("textarea").first()).toHaveValue("One two");
+    await page.evaluate(() => {
+      views[0].dispose();
+      views[0].el.dispatchEvent(
+        new CustomEvent("spaday:handler", { detail: sent[0].detail }),
+      );
+    });
+    await page.locator("textarea").fill("three");
+    await expect(page.locator("output")).toHaveText("1 word");
+    expect(
+      await page.evaluate(() => sent.map(({ detail }) => detail.value)),
+    ).toEqual(["One two", "three"]);
+    await page.evaluate(() => views[1].dispose());
+    await expect(page.locator("textarea")).toHaveCount(0);
+  } finally {
+    kernel.close();
+  }
 });

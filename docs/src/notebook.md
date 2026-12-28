@@ -25,6 +25,55 @@ Widget(element("button").text("Run"))
 The widget bundles the spaday runtime and wasm core. It renders core `spa-*` components and native HTML
 elements without additional packages.
 
+## Run a callback in the kernel
+
+Pass a render function to `Widget`. Build the controls inside it and pass
+an ordinary Python function or bound method to `.on()`.
+
+```python
+from spaday import Widget, element
+
+count = 0
+
+
+def increment():
+    global count
+    count += 1
+
+
+def render():
+    return element("button").text(f"Count {count}").on("click", increment)
+
+
+counter = Widget(render)
+counter
+```
+
+The kernel calls `increment` once per click. After each handler finishes,
+Spaday calls `render` again and patches each display of the same widget.
+Keep handlers outside `render` so queued events still refer to the same
+function. If a control changes which function or closure it calls, Spaday
+discards queued messages for the retired handler. For lists, bind a stable
+function and pass the row ID with `value=lit(row.id)`. Use `async def` for
+work that needs to wait. Handlers run in order.
+
+A handler with one argument receives the control's value. For example,
+`element("textarea").on("input", count_words)` sends the text. Use
+`value=event_value("id")` to select a field from a custom event's value.
+The handler receives `None` if the field is missing.
+Only send JSON data. A live DOM event stays in the browser. Try the
+[word counter](../../spaday/examples/widget.py) in a cell.
+
+```python
+from spaday.examples.widget import word_count
+
+word_count()
+```
+
+Closing one display detaches that view. Calling `counter.close()` or replacing
+the tree with `counter.update(tree)` cancels pending callbacks for the widget.
+Python code owns its side effects, including changes made before an await.
+
 ## Load a component package
 
 Install the peer in the notebook's kernel, then select it with `packages=`:

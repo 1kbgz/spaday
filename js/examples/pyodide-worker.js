@@ -43,18 +43,30 @@ from spaday.examples.pyodide import app
   return pyodide;
 })();
 
-self.addEventListener("message", async (event) => {
-  try {
-    const pyodide = await ready;
-    if (event.data.type === "start") {
-      self.postMessage(JSON.parse(pyodide.runPython("app.start_json()")));
-      return;
-    }
-    pyodide.globals.set("intent_json", JSON.stringify(event.data));
-    self.postMessage(
-      JSON.parse(pyodide.runPython("app.dispatch_json(intent_json)")),
-    );
-  } catch (error) {
-    self.postMessage({ type: "error", message: String(error) });
+// Keep the Python globals and patch order consistent across awaits and restarts.
+let queue = Promise.resolve();
+let connection;
+async function handle(message) {
+  if (message.type === "start") connection = message.connection;
+  const pyodide = await ready;
+  if (message.type === "start") {
+    self.postMessage({
+      ...JSON.parse(pyodide.runPython("app.start_json()")),
+      connection,
+    });
+    return;
   }
+  pyodide.globals.set("intent_json", JSON.stringify(message));
+  const patch = await pyodide.runPythonAsync(
+    "await app.dispatch_json_async(intent_json) if hasattr(app, 'dispatch_json_async') else app.dispatch_json(intent_json)",
+  );
+  self.postMessage({ ...JSON.parse(patch), connection });
+}
+
+self.addEventListener("message", (event) => {
+  queue = queue
+    .then(() => handle(event.data))
+    .catch((error) => {
+      self.postMessage({ type: "error", message: String(error), connection });
+    });
 });

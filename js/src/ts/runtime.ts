@@ -548,6 +548,15 @@ function bindingApply(
     const name = prop.slice(ROOT_ATTR.length);
     return (v) => setAttr(document.documentElement, name, v);
   }
+  if (prop === "textContent" && el instanceof HTMLButtonElement) {
+    // Keep the pointer target alive across reactive label changes in WebKit.
+    return (v) => {
+      const child = el.firstChild;
+      if (child instanceof Text && child === el.lastChild)
+        child.data = String(v ?? "");
+      else setProp(el, prop, v);
+    };
+  }
   return (v) => setProp(el, prop, v);
 }
 
