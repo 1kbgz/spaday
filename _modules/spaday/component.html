@@ -610,6 +610,7 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">import</span><span class="w"> </span><span class="nn">base64</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">lru_cache</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">ClassVar</span><span class="p">,</span> <span class="n">Union</span>
 
@@ -1065,11 +1066,22 @@ window.runMermaid = runMermaid;</script>
 
 <div class="viewcode-block" id="Component.on">
 <a class="viewcode-back" href="../../docs/src/api.html#spaday.Component.on">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">on</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">event</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">action</span><span class="p">:</span> <span class="n">Action</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">capture</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">once</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">passive</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">on</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">event</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">action</span><span class="p">:</span> <span class="n">Action</span> <span class="o">|</span> <span class="n">Callable</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">value</span><span class="p">:</span> <span class="n">Expr</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">capture</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">once</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">passive</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Bind a declarative :class:`~spaday.actions.Action` to a DOM event (e.g. ``"click"``).</span>
 
 <span class="sd">        The action is serialized as data and interpreted in the browser when the event fires — no</span>
-<span class="sd">        round-trip to Python.</span>
+<span class="sd">        round-trip to Python. Inside a WorkerApp or Widget render function you can</span>
+<span class="sd">        also pass a Python callback. Its optional single argument receives the control</span>
+<span class="sd">        value, or the result of the expression passed as ``value=``.</span>
 
 <span class="sd">        ``capture``, ``once`` and ``passive`` are optional DOM listener options. ``None`` preserves</span>
 <span class="sd">        the browser default; explicit ``False`` is retained. Capture observes non-bubbling events</span>
@@ -1077,7 +1089,13 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        Rebinding this event replaces its action and options. A replaced once-only listener is armed again.</span>
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">action</span><span class="p">,</span> <span class="n">Action</span><span class="p">):</span>
-            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"event action must be an Action, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">action</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">callable</span><span class="p">(</span><span class="n">action</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"event action must be an Action, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">action</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">._callbacks</span><span class="w"> </span><span class="kn">import</span> <span class="n">bind</span>
+
+            <span class="n">action</span> <span class="o">=</span> <span class="n">bind</span><span class="p">(</span><span class="n">action</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">"value= applies only to Python callbacks"</span><span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_on</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="n">action</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(),</span> <span class="n">capture</span><span class="o">=</span><span class="n">capture</span><span class="p">,</span> <span class="n">once</span><span class="o">=</span><span class="n">once</span><span class="p">,</span> <span class="n">passive</span><span class="o">=</span><span class="n">passive</span><span class="p">)</span></div>
 
 
@@ -1156,8 +1174,10 @@ window.runMermaid = runMermaid;</script>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_text_binding</span><span class="p">(</span><span class="n">prop</span><span class="p">)</span>
         <span class="n">binding</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">field</span><span class="p">,</span> <span class="n">Expr</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">mode</span> <span class="o">==</span> <span class="s2">"two-way"</span> <span class="ow">and</span> <span class="n">field</span><span class="o">.</span><span class="n">_read_only</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Model bindings are read-only. Use an event handler to submit edits."</span><span class="p">)</span>
             <span class="n">reference</span> <span class="o">=</span> <span class="n">field</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>
-            <span class="k">if</span> <span class="n">reference</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"expr"</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"field"</span><span class="p">,</span> <span class="s2">"item"</span><span class="p">,</span> <span class="s2">"scope"</span><span class="p">):</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">field</span><span class="o">.</span><span class="n">_read_only</span> <span class="ow">and</span> <span class="n">reference</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"expr"</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"field"</span><span class="p">,</span> <span class="s2">"item"</span><span class="p">,</span> <span class="s2">"scope"</span><span class="p">):</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"bind requires a field, item, or scope reference; use compute for derived values"</span><span class="p">)</span>
             <span class="n">binding</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"field"</span><span class="p">:</span> <span class="n">reference</span><span class="p">[</span><span class="s2">"name"</span><span class="p">],</span> <span class="s2">"mode"</span><span class="p">:</span> <span class="n">mode</span><span class="p">}</span> <span class="k">if</span> <span class="n">reference</span><span class="p">[</span><span class="s2">"expr"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"field"</span> <span class="k">else</span> <span class="p">{</span><span class="s2">"compute"</span><span class="p">:</span> <span class="n">reference</span><span class="p">,</span> <span class="s2">"mode"</span><span class="p">:</span> <span class="n">mode</span><span class="p">}</span>
         <span class="k">else</span><span class="p">:</span>

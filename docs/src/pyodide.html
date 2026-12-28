@@ -239,7 +239,35 @@ is in <a class="reference download internal" download="" href="../../_downloads/
 </section>
 <section id="connect-your-own-worker">
 <h2>Connect your own worker<a class="headerlink" href="#connect-your-own-worker" title="Link to this heading">¶</a></h2>
-<p>Wrap a render function and intent handler with <code class="docutils literal notranslate"><span class="pre">WorkerApp</span></code>:</p>
+<p>Pass a render function to <code class="docutils literal notranslate"><span class="pre">WorkerApp</span></code> to run Python callbacks in the worker.
+The same function works with <a class="reference internal" href="notebook.html"><span class="std std-doc">Widget</span></a> in a notebook.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">spaday</span><span class="w"> </span><span class="kn">import</span> <span class="n">WorkerApp</span><span class="p">,</span> <span class="n">element</span>
+
+<span class="n">count</span> <span class="o">=</span> <span class="mi">0</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">increment</span><span class="p">():</span>
+    <span class="k">global</span> <span class="n">count</span>
+    <span class="n">count</span> <span class="o">+=</span> <span class="mi">1</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">render</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">element</span><span class="p">(</span><span class="s2">"button"</span><span class="p">)</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Count </span><span class="si">{</span><span class="n">count</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span><span class="o">.</span><span class="n">on</span><span class="p">(</span><span class="s2">"click"</span><span class="p">,</span> <span class="n">increment</span><span class="p">)</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">WorkerApp</span><span class="p">(</span><span class="n">render</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>Keep the callback outside <code class="docutils literal notranslate"><span class="pre">render</span></code> to preserve its identity across patches.
+If a render replaces a callback, the worker rejects queued clicks for the
+old callback and the container emits <code class="docutils literal notranslate"><span class="pre">spaday:error</span></code>. For lists, pass the
+row ID to a stable callback with <code class="docutils literal notranslate"><span class="pre">value=lit(row.id)</span></code>.</p>
+<p>A zero-argument handler receives no event data. A one-argument handler receives
+the control value. Pass <code class="docutils literal notranslate"><span class="pre">value=event_prop(&quot;shiftKey&quot;)</span></code> to capture a modifier
+or use <code class="docutils literal notranslate"><span class="pre">value=event_value(&quot;id&quot;)</span></code> for a custom control. A missing event field
+becomes <code class="docutils literal notranslate"><span class="pre">None</span></code>. Use JSON values only.</p>
+<p>For applications that route explicit <code class="docutils literal notranslate"><span class="pre">SendPatch</span></code> actions, supply an intent
+handler as the second argument.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">spaday</span><span class="w"> </span><span class="kn">import</span> <span class="n">SendPatch</span><span class="p">,</span> <span class="n">WorkerApp</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">lit</span>
 
 <span class="n">count</span> <span class="o">=</span> <span class="mi">0</span>
@@ -259,16 +287,24 @@ is in <a class="reference download internal" download="" href="../../_downloads/
 <span class="n">app</span> <span class="o">=</span> <span class="n">WorkerApp</span><span class="p">(</span><span class="n">render</span><span class="p">,</span> <span class="n">on_intent</span><span class="p">)</span>
 </pre></div>
 </div>
-<p>The worker must send <code class="docutils literal notranslate"><span class="pre">app.start_json()</span></code> after receiving <code class="docutils literal notranslate"><span class="pre">{type:</span> <span class="pre">&quot;start&quot;}</span></code> and pass later messages to
-<code class="docutils literal notranslate"><span class="pre">app.dispatch_json(...)</span></code>. On the main thread, initialize spaday’s browser runtime and connect the
-worker:</p>
+<p>After a <code class="docutils literal notranslate"><span class="pre">start</span></code> message, return the snapshot from <code class="docutils literal notranslate"><span class="pre">app.start_json()</span></code>.
+For each subsequent message, use <code class="docutils literal notranslate"><span class="pre">await</span> <span class="pre">app.dispatch_json_async(intent_json)</span></code>
+for synchronous or asynchronous handlers. The synchronous <code class="docutils literal notranslate"><span class="pre">app.dispatch_json</span></code>
+remains available for synchronous handlers. Send the resulting patches in order.
+Echo the start message’s <code class="docutils literal notranslate"><span class="pre">connection</span></code> on responses so a replacement link can
+discard late replies. See the <a class="reference download internal" download="" href="../../_downloads/04e036214c2a5ff0d299ac1c45ec1e6a/pyodide-worker.js"><span class="xref download myst">worker loader</span></a>.</p>
+<p>On the main thread, initialize the runtime and connect the worker.</p>
 <div class="highlight-javascript notranslate"><div class="highlight"><pre><span></span><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">connectWorker</span><span class="p">,</span><span class="w"> </span><span class="nx">init</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"/js/dist/esm/index.js"</span><span class="p">;</span>
 
 <span class="k">await</span><span class="w"> </span><span class="nx">init</span><span class="p">({</span><span class="w"> </span><span class="nx">module_or_path</span><span class="o">:</span><span class="w"> </span><span class="s2">"/js/dist/pkg/spaday_bg.wasm"</span><span class="w"> </span><span class="p">});</span>
 <span class="kd">const</span><span class="w"> </span><span class="nx">worker</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">Worker</span><span class="p">(</span><span class="s2">"/worker.js"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">type</span><span class="o">:</span><span class="w"> </span><span class="s2">"module"</span><span class="w"> </span><span class="p">});</span>
-<span class="k">await</span><span class="w"> </span><span class="nx">connectWorker</span><span class="p">(</span><span class="nb">document</span><span class="p">.</span><span class="nx">querySelector</span><span class="p">(</span><span class="s2">"#app"</span><span class="p">),</span><span class="w"> </span><span class="nx">worker</span><span class="p">).</span><span class="nx">ready</span><span class="p">;</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">link</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">connectWorker</span><span class="p">(</span><span class="nb">document</span><span class="p">.</span><span class="nx">querySelector</span><span class="p">(</span><span class="s2">"#app"</span><span class="p">),</span><span class="w"> </span><span class="nx">worker</span><span class="p">);</span>
+<span class="k">await</span><span class="w"> </span><span class="nx">link</span><span class="p">.</span><span class="nx">ready</span><span class="p">;</span>
 </pre></div>
 </div>
+<p>Call <code class="docutils literal notranslate"><span class="pre">link.dispose()</span></code> on the object returned by <code class="docutils literal notranslate"><span class="pre">connectWorker</span></code> to detach a view.
+This leaves the worker alive for a new connection. Listen for <code class="docutils literal notranslate"><span class="pre">spaday:error</span></code> on
+the container to report handler or capture failures after startup.</p>
 <p>Keep DOM and custom-element work on the main thread. Keep Python rendering, state changes, and
 tree diffing in the worker.</p>
 </section>

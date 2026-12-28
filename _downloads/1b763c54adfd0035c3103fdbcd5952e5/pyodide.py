@@ -3,7 +3,7 @@
 from pydantic import BaseModel
 from transports import Client, Server, Session, to_value
 
-from spaday import SendPatch, WorkerApp, element, lit
+from spaday import WorkerApp, element
 
 
 class Counter(BaseModel):
@@ -35,18 +35,16 @@ def build_page():
             .child(element("span").classes("label").text("Worker count"))
             .child(element("strong", id="count").text(str(client.model(model_id, Counter).count)))
         )
-        .child(element("button", id="increment", type="button").text("Increment in Python").on("click", SendPatch("counter", "increment", lit(1))))
+        .child(element("button", id="increment", type="button").text("Increment in Python").on("click", increment))
     )
 
 
-def on_intent(intent: dict) -> None:
-    detail = intent["detail"]
-    if detail["model"] == "counter" and detail["field"] == "increment":
-        proposal = client.model(model_id, Counter).model_copy()
-        proposal.count += int(detail["value"])
-        outbound = client.edit(model_id, to_value(proposal))
-        for frame in server.recv("browser", outbound)["browser"]:
-            client.recv(frame)
+def increment():
+    proposal = client.model(model_id, Counter).model_copy()
+    proposal.count += 1
+    outbound = client.edit(model_id, to_value(proposal))
+    for frame in server.recv("browser", outbound)["browser"]:
+        client.recv(frame)
 
 
-app = WorkerApp(build_page, on_intent)
+app = WorkerApp(build_page)

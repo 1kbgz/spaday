@@ -184,6 +184,9 @@
     <a href="#render-a-tree">Render a tree</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
+    <a href="#run-a-callback-in-the-kernel">Run a callback in the kernel</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
     <a href="#load-a-component-package">Load a component package</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
@@ -232,6 +235,50 @@ install at all in <a class="reference internal" href="pyodide.html"><span class=
 </div>
 <p>The widget bundles the spaday runtime and wasm core. It renders core <code class="docutils literal notranslate"><span class="pre">spa-*</span></code> components and native HTML
 elements without additional packages.</p>
+</section>
+<section id="run-a-callback-in-the-kernel">
+<h2>Run a callback in the kernel<a class="headerlink" href="#run-a-callback-in-the-kernel" title="Link to this heading">¶</a></h2>
+<p>Pass a render function to <code class="docutils literal notranslate"><span class="pre">Widget</span></code>. Build the controls inside it and pass
+an ordinary Python function or bound method to <code class="docutils literal notranslate"><span class="pre">.on()</span></code>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">spaday</span><span class="w"> </span><span class="kn">import</span> <span class="n">Widget</span><span class="p">,</span> <span class="n">element</span>
+
+<span class="n">count</span> <span class="o">=</span> <span class="mi">0</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">increment</span><span class="p">():</span>
+    <span class="k">global</span> <span class="n">count</span>
+    <span class="n">count</span> <span class="o">+=</span> <span class="mi">1</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">render</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">element</span><span class="p">(</span><span class="s2">"button"</span><span class="p">)</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Count </span><span class="si">{</span><span class="n">count</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span><span class="o">.</span><span class="n">on</span><span class="p">(</span><span class="s2">"click"</span><span class="p">,</span> <span class="n">increment</span><span class="p">)</span>
+
+
+<span class="n">counter</span> <span class="o">=</span> <span class="n">Widget</span><span class="p">(</span><span class="n">render</span><span class="p">)</span>
+<span class="n">counter</span>
+</pre></div>
+</div>
+<p>The kernel calls <code class="docutils literal notranslate"><span class="pre">increment</span></code> once per click. After each handler finishes,
+Spaday calls <code class="docutils literal notranslate"><span class="pre">render</span></code> again and patches each display of the same widget.
+Keep handlers outside <code class="docutils literal notranslate"><span class="pre">render</span></code> so queued events still refer to the same
+function. If a control changes which function or closure it calls, Spaday
+discards queued messages for the retired handler. For lists, bind a stable
+function and pass the row ID with <code class="docutils literal notranslate"><span class="pre">value=lit(row.id)</span></code>. Use <code class="docutils literal notranslate"><span class="pre">async</span> <span class="pre">def</span></code> for
+work that needs to wait. Handlers run in order.</p>
+<p>A handler with one argument receives the control’s value. For example,
+<code class="docutils literal notranslate"><span class="pre">element(&quot;textarea&quot;).on(&quot;input&quot;,</span> <span class="pre">count_words)</span></code> sends the text. Use
+<code class="docutils literal notranslate"><span class="pre">value=event_value(&quot;id&quot;)</span></code> to select a field from a custom event’s value.
+The handler receives <code class="docutils literal notranslate"><span class="pre">None</span></code> if the field is missing.
+Only send JSON data. A live DOM event stays in the browser. Try the
+<a class="reference download internal" download="" href="../../_downloads/3a1467b5edcafe24b7d161d33998092c/widget.py"><span class="xref download myst">word counter</span></a> in a cell.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">spaday.examples.widget</span><span class="w"> </span><span class="kn">import</span> <span class="n">word_count</span>
+
+<span class="n">word_count</span><span class="p">()</span>
+</pre></div>
+</div>
+<p>Closing one display detaches that view. Calling <code class="docutils literal notranslate"><span class="pre">counter.close()</span></code> or replacing
+the tree with <code class="docutils literal notranslate"><span class="pre">counter.update(tree)</span></code> cancels pending callbacks for the widget.
+Python code owns its side effects, including changes made before an await.</p>
 </section>
 <section id="load-a-component-package">
 <h2>Load a component package<a class="headerlink" href="#load-a-component-package" title="Link to this heading">¶</a></h2>
@@ -467,6 +514,9 @@ control→state edit.</p>
     </svg><ul class="fd-toc-list">
   <li class="fd-toc-item" data-depth="1">
     <a href="#render-a-tree">Render a tree</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#run-a-callback-in-the-kernel">Run a callback in the kernel</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#load-a-component-package">Load a component package</a>
